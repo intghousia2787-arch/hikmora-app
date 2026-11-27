@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="maskBg" cx="256" cy="256" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#065F46" />
+      <stop offset="100%" stop-color="#042F2E" />
+    </radialGradient>
+    <linearGradient id="maskGold" x1="150" y1="140" x2="360" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background for Android adaptive icon masks -->
+  <rect width="512" height="512" fill="url(#maskBg)" />
+  <!-- Emblem scaled to fit comfortably inside central 72% safe zone -->
+  <g transform="translate(256 256) scale(0.76)">
+    <circle cx="0" cy="0" r="168" stroke="url(#maskGold)" stroke-width="10" fill="none" />
+    <rect x="-112" y="-112" width="224" height="224" rx="16" stroke="url(#maskGold)" stroke-width="10" fill="none" />
+    <rect x="-112" y="-112" width="224" height="224" rx="16" transform="rotate(45)" stroke="url(#maskGold)" stroke-width="10" fill="none" />
+    <circle cx="0" cy="0" r="72" fill="#042F2E" stroke="#FDE68A" stroke-width="5" />
+    <path d="M0 -50 L25 -4 L12 36 L-12 36 L-25 -4 Z" fill="url(#maskGold)" />
+    <line x1="0" y1="-50" x2="0" y2="-8" stroke="#042F2E" stroke-width="4" stroke-linecap="round" />
+    <circle cx="0" cy="-6" r="4.5" fill="#042F2E" />
+    <rect x="-14" y="36" width="28" height="10" rx="4" fill="#FDE68A" />
+  </g>
+</svg>

@@ -1,0 +1,717 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFamilyCode(code) {
+      return code is string && code.size() == 7 && code.matches('^(HIK|ILM)-[A-Z0-9]{3}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Entity Validation Blueprints (Pillar 2) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'contactEmail', 'contactPhone',
+          'role', 'familyCode', 'preferredLanguage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'contactEmail', 'contactPhone',
+          'role', 'familyCode', 'preferredLanguage', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.contactEmail is string && data.contactEmail.size() <= 120
+        && data.contactPhone is string && data.contactPhone.size() <= 24
+        && data.role in ['parent', 'student']
+        && isValidFamilyCode(data.familyCode)
+        && data.preferredLanguage in ['en', 'te', 'ur', 'hi']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPairingCode(data, familyCode) {
+      return data.keys().hasAll(['familyCode', 'parentUid', 'isClaimed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyCode', 'parentUid', 'isClaimed', 'createdAt', 'updatedAt'])
+        && isValidFamilyCode(data.familyCode) && data.familyCode == familyCode
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.isClaimed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrayersList(list) {
+      return list is list
+        && list.size() <= 5
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 20));
+    }
+
+    function isValidConceptsList(list) {
+      return list is list
+        && list.size() <= 8
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 120));
+    }
+
+    function isValidFamily(data, familyCode) {
+      return data.keys().hasAll([
+          'familyCode', 'parentUid', 'parentName', 'parentLanguage', 'pinHash',
+          'studentUid', 'studentName', 'studentClass', 'studentCity', 'studentPhone',
+          'todayDateKey', 'studyMinutesToday', 'prayersCompletedToday', 'prayersLoggedNames',
+          'safetyStatus', 'sosTriggeredAt', 'lastLocationLat', 'lastLocationLng',
+          'lastLocationUpdatedAt', 'lastLocationSource',
+          'homeworkStatus', 'homeworkSubject', 'homeworkTopic', 'homeworkConcepts',
+          'homeworkFreeTimeMinutes', 'homeworkAssignedAt', 'homeworkUnlockedAt',
+          'homeworkLastScore', 'homeworkMissedConcepts', 'homeworkCooldownUntil',
+          'homeworkAttemptCount', 'homeworkVoiceNotifPending',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'familyCode', 'parentUid', 'parentName', 'parentLanguage', 'pinHash',
+          'studentUid', 'studentName', 'studentClass', 'studentCity', 'studentPhone',
+          'todayDateKey', 'studyMinutesToday', 'prayersCompletedToday', 'prayersLoggedNames',
+          'safetyStatus', 'sosTriggeredAt', 'lastLocationLat', 'lastLocationLng',
+          'lastLocationUpdatedAt', 'lastLocationSource',
+          'homeworkStatus', 'homeworkSubject', 'homeworkTopic', 'homeworkConcepts',
+          'homeworkFreeTimeMinutes', 'homeworkAssignedAt', 'homeworkUnlockedAt',
+          'homeworkLastScore', 'homeworkMissedConcepts', 'homeworkCooldownUntil',
+          'homeworkAttemptCount', 'homeworkVoiceNotifPending',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidFamilyCode(data.familyCode) && data.familyCode == familyCode
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 80
+        && data.parentLanguage in ['en', 'te', 'ur', 'hi']
+        && data.pinHash is string && data.pinHash.size() == 64 && data.pinHash.matches('^[a-f0-9]{64}$')
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && (data.studentUid == '' || isValidId(data.studentUid))
+        && data.studentName is string && data.studentName.size() <= 80
+        && data.studentClass in ['', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12']
+        && data.studentCity is string && data.studentCity.size() <= 80
+        && data.studentPhone is string && data.studentPhone.size() <= 24
+        && data.todayDateKey is string && data.todayDateKey.size() == 10 && data.todayDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.studyMinutesToday is int && data.studyMinutesToday >= 0 && data.studyMinutesToday <= 1440
+        && data.prayersCompletedToday is int && data.prayersCompletedToday >= 0 && data.prayersCompletedToday <= 5
+        && isValidPrayersList(data.prayersLoggedNames)
+        && data.safetyStatus in ['SAFE', 'RED_ALERT']
+        && data.sosTriggeredAt is string && data.sosTriggeredAt.size() <= 40
+        && data.lastLocationLat is number && data.lastLocationLat >= -90 && data.lastLocationLat <= 90
+        && data.lastLocationLng is number && data.lastLocationLng >= -180 && data.lastLocationLng <= 180
+        && data.lastLocationUpdatedAt is string && data.lastLocationUpdatedAt.size() <= 40
+        && data.lastLocationSource in ['none', 'checkin', 'sos']
+        && data.homeworkStatus in ['NONE', 'LOCKED_PENDING', 'UNLOCKED_PASSED', 'UNLOCKED_MANUAL']
+        && data.homeworkSubject is string && data.homeworkSubject.size() <= 80
+        && data.homeworkTopic is string && data.homeworkTopic.size() <= 240
+        && isValidConceptsList(data.homeworkConcepts)
+        && data.homeworkFreeTimeMinutes is int && data.homeworkFreeTimeMinutes >= 0 && data.homeworkFreeTimeMinutes <= 1440
+        && data.homeworkAssignedAt is string && data.homeworkAssignedAt.size() <= 40
+        && data.homeworkUnlockedAt is string && data.homeworkUnlockedAt.size() <= 40
+        && data.homeworkLastScore is int && data.homeworkLastScore >= -1 && data.homeworkLastScore <= 100
+        && isValidConceptsList(data.homeworkMissedConcepts)
+        && data.homeworkCooldownUntil is string && data.homeworkCooldownUntil.size() <= 40
+        && data.homeworkAttemptCount is int && data.homeworkAttemptCount >= 0 && data.homeworkAttemptCount <= 100
+        && data.homeworkVoiceNotifPending is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyEvent(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'type', 'title',
+          'detail', 'prayerName', 'minutesAdded', 'lat', 'lng', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'type', 'title',
+          'detail', 'prayerName', 'minutesAdded', 'lat', 'lng', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.type in [
+          'prayer_completed', 'study_session', 'sos_triggered', 'sos_resolved', 'location_checkin',
+          'homework_assigned', 'homework_quiz_passed', 'homework_quiz_failed', 'homework_manual_unlock',
+          'teachback_recorded', 'schedule_added', 'schedule_revised',
+          'low_battery_alert', 'safe_arrival', 'bonus_pass_granted'
+        ]
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.detail is string && data.detail.size() <= 300
+        && data.prayerName is string && data.prayerName.size() <= 30
+        && data.minutesAdded is int && data.minutesAdded >= 0 && data.minutesAdded <= 240
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTutorMessage(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'sender', 'text',
+          'subject', 'hasImage', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'sender', 'text',
+          'subject', 'hasImage', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.sender in ['student', 'tutor']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 6000
+        && data.subject is string && data.subject.size() <= 60
+        && data.hasImage is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeachBackNote(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'subject', 'topic',
+          'durationSeconds', 'audioBase64', 'audioMimeType', 'listenedByParent', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'subject', 'topic',
+          'durationSeconds', 'audioBase64', 'audioMimeType', 'listenedByParent', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200
+        && data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 35
+        && data.audioBase64 is string && data.audioBase64.size() >= 16 && data.audioBase64.size() <= 450000
+        && data.audioMimeType is string && data.audioMimeType.size() >= 5 && data.audioMimeType.size() <= 60
+        && data.listenedByParent is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidScheduleItem(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'title', 'subject',
+          'category', 'scheduledIso', 'displayDateTime', 'spokenNote',
+          'revisedByStudent', 'revisedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'title', 'subject',
+          'category', 'scheduledIso', 'displayDateTime', 'spokenNote',
+          'revisedByStudent', 'revisedAt', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
+        && data.category in ['exam', 'tuition', 'revision']
+        && data.scheduledIso is string && data.scheduledIso.size() <= 40
+        && data.displayDateTime is string && data.displayDateTime.size() >= 1 && data.displayDateTime.size() <= 80
+        && data.spokenNote is string && data.spokenNote.size() <= 240
+        && data.revisedByStudent is bool
+        && data.revisedAt is string && data.revisedAt.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSafePlace(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'name', 'category',
+          'address', 'lat', 'lng', 'radiusMeters', 'mapsUri', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'name', 'category',
+          'address', 'lat', 'lng', 'radiusMeters', 'mapsUri', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.category in ['school', 'tuition', 'masjid']
+        && data.address is string && data.address.size() <= 200
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.radiusMeters is int && data.radiusMeters >= 50 && data.radiusMeters <= 1000
+        && data.mapsUri is string && data.mapsUri.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEngagementState(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid',
+          'bonusPassExpiresAt', 'bonusPassReason', 'bonusPassGrantedAt', 'bonusPassMinutes',
+          'batteryLevel', 'batteryCharging', 'batteryUpdatedAt',
+          'pingId', 'pingType', 'pingPlaceName', 'pingPlaceCategory',
+          'pingMessage', 'pingCreatedAt', 'pingAcknowledged', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid',
+          'bonusPassExpiresAt', 'bonusPassReason', 'bonusPassGrantedAt', 'bonusPassMinutes',
+          'batteryLevel', 'batteryCharging', 'batteryUpdatedAt',
+          'pingId', 'pingType', 'pingPlaceName', 'pingPlaceCategory',
+          'pingMessage', 'pingCreatedAt', 'pingAcknowledged', 'updatedAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.bonusPassExpiresAt is string && data.bonusPassExpiresAt.size() <= 40
+        && data.bonusPassReason is string && data.bonusPassReason.size() <= 120
+        && data.bonusPassGrantedAt is string && data.bonusPassGrantedAt.size() <= 40
+        && data.bonusPassMinutes is int && data.bonusPassMinutes >= 0 && data.bonusPassMinutes <= 120
+        && data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100
+        && data.batteryCharging is bool
+        && data.batteryUpdatedAt is string && data.batteryUpdatedAt.size() <= 40
+        && data.pingId is string && data.pingId.size() <= 60
+        && data.pingType in ['none', 'low_battery', 'safe_arrival']
+        && data.pingPlaceName is string && data.pingPlaceName.size() <= 100
+        && data.pingPlaceCategory in ['none', 'school', 'tuition', 'masjid']
+        && data.pingMessage is string && data.pingMessage.size() <= 260
+        && data.pingCreatedAt is string && data.pingCreatedAt.size() <= 40
+        && data.pingAcknowledged is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (Pillar 6: PII Isolated to Owner) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(incoming().familyCode));
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().uid == existing().uid
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'contactEmail', 'contactPhone', 'role', 'preferredLanguage', 'updatedAt'
+          ])
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'contactEmail', 'contactPhone', 'role', 'familyCode', 'preferredLanguage', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/families/$(incoming().familyCode))
+          )
+        );
+    }
+
+    // --- Collection: /pairingCodes/{familyCode} (Zero-PII Pairing Verification) ---
+    match /pairingCodes/{familyCode} {
+      allow get: if isSignedIn() && isValidFamilyCode(familyCode);
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if isVerified()
+        && isValidFamilyCode(familyCode)
+        && isValidPairingCode(incoming(), familyCode)
+        && incoming().parentUid == request.auth.uid
+        && incoming().isClaimed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(familyCode));
+
+      allow update: if isVerified()
+        && isValidFamilyCode(familyCode)
+        && isValidPairingCode(incoming(), familyCode)
+        && incoming().familyCode == existing().familyCode
+        && incoming().parentUid == existing().parentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          existing().isClaimed == false
+          && incoming().isClaimed == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+          && getAfter(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+        );
+    }
+
+    // --- Collection: /families/{familyCode} ---
+    match /families/{familyCode} {
+      allow get: if isSignedIn()
+        && isValidFamilyCode(familyCode)
+        && (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid);
+
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if isVerified()
+        && isValidFamilyCode(familyCode)
+        && isValidFamily(incoming(), familyCode)
+        && incoming().parentUid == request.auth.uid
+        && incoming().safetyStatus == 'SAFE'
+        && incoming().studyMinutesToday == 0
+        && incoming().prayersCompletedToday == 0
+        && incoming().prayersLoggedNames.size() == 0
+        && incoming().homeworkStatus == 'NONE'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/pairingCodes/$(familyCode));
+
+      allow update: if isVerified()
+        && isValidFamilyCode(familyCode)
+        && isValidFamily(incoming(), familyCode)
+        && incoming().familyCode == existing().familyCode
+        && incoming().parentUid == existing().parentUid
+        && incoming().pinHash == existing().pinHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Unclaimed student links to family using Pairing Code
+          (
+            existing().studentUid == ''
+            && incoming().studentUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'studentUid', 'studentName', 'studentClass', 'studentCity', 'studentPhone', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/pairingCodes/$(familyCode)).data.isClaimed == true
+          )
+          ||
+          // Action 2: Parent updates language or student profile info
+          (
+            existing().parentUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'parentName', 'parentLanguage', 'studentName', 'studentClass', 'studentCity', 'studentPhone', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Family member updates daily study minutes / prayers completed
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'todayDateKey', 'studyMinutesToday', 'prayersCompletedToday', 'prayersLoggedNames', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 4: Family member updates GPS check-in location
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && incoming().lastLocationSource == 'checkin'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastLocationLat', 'lastLocationLng', 'lastLocationUpdatedAt', 'lastLocationSource', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 5: Family member triggers SOS Emergency RED ALERT
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && incoming().safetyStatus == 'RED_ALERT'
+            && incoming().lastLocationSource == 'sos'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'safetyStatus', 'sosTriggeredAt', 'lastLocationLat', 'lastLocationLng',
+              'lastLocationUpdatedAt', 'lastLocationSource', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 6: Family member resolves SOS Emergency back to SAFE (PIN verified in client)
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && existing().safetyStatus == 'RED_ALERT'
+            && incoming().safetyStatus == 'SAFE'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'safetyStatus', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 7: Parent assigns daily homework & sets device lock to LOCKED_PENDING
+          (
+            existing().parentUid == request.auth.uid
+            && incoming().homeworkStatus == 'LOCKED_PENDING'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'homeworkStatus', 'homeworkSubject', 'homeworkTopic', 'homeworkConcepts',
+              'homeworkFreeTimeMinutes', 'homeworkAssignedAt', 'homeworkUnlockedAt',
+              'homeworkLastScore', 'homeworkMissedConcepts', 'homeworkCooldownUntil',
+              'homeworkAttemptCount', 'homeworkVoiceNotifPending', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 8: Student submits AI Verification Quiz result
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && existing().homeworkStatus == 'LOCKED_PENDING'
+            && incoming().homeworkStatus in ['LOCKED_PENDING', 'UNLOCKED_PASSED']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'homeworkStatus', 'homeworkLastScore', 'homeworkMissedConcepts',
+              'homeworkUnlockedAt', 'homeworkCooldownUntil', 'homeworkAttemptCount',
+              'homeworkVoiceNotifPending', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 9: Manual Unlock or Parent clears voice notification
+          (
+            (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+            && incoming().homeworkStatus in ['NONE', 'LOCKED_PENDING', 'UNLOCKED_PASSED', 'UNLOCKED_MANUAL']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'homeworkStatus', 'homeworkUnlockedAt', 'homeworkCooldownUntil',
+              'homeworkVoiceNotifPending', 'updatedAt'
+            ])
+          )
+        );
+
+      // --- Subcollection: /families/{familyCode}/events/{eventId} ---
+      match /events/{eventId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(eventId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(eventId)
+          && isValidFamilyEvent(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Subcollection: /families/{familyCode}/tutorMessages/{messageId} ---
+      match /tutorMessages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(messageId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(messageId)
+          && isValidTutorMessage(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Subcollection: /families/{familyCode}/teachBackNotes/{noteId} ---
+      match /teachBackNotes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(noteId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(noteId)
+          && isValidTeachBackNote(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().listenedByParent == false
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(noteId)
+          && isValidTeachBackNote(incoming())
+          && existing().parentUid == request.auth.uid
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['listenedByParent']);
+
+        allow delete: if false;
+      }
+
+      // --- Subcollection: /families/{familyCode}/schedules/{scheduleId} ---
+      match /schedules/{scheduleId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(scheduleId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(scheduleId)
+          && isValidScheduleItem(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().revisedByStudent == false
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(scheduleId)
+          && isValidScheduleItem(incoming())
+          && (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['revisedByStudent', 'revisedAt']);
+
+        allow delete: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(scheduleId)
+          && existing().parentUid == request.auth.uid;
+      }
+
+      // --- Subcollection: /families/{familyCode}/safePlaces/{placeId} ---
+      match /safePlaces/{placeId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(placeId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(placeId)
+          && isValidSafePlace(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(placeId)
+          && existing().parentUid == request.auth.uid;
+      }
+
+      // --- Subcollection: /families/{familyCode}/engagement/{docId} (docId == 'current') ---
+      match /engagement/{docId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && docId == 'current'
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if false;
+        allow delete: if false;
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'current'
+          && isValidEngagementState(incoming())
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || (
+              get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+              && incoming().bonusPassMinutes == 0
+              && incoming().bonusPassExpiresAt == ''
+            )
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'current'
+          && isValidEngagementState(incoming())
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().updatedAt == request.time
+          && (
+            // Parent grants or updates Bonus Play Pass or acknowledges voice pings
+            (
+              existing().parentUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'bonusPassExpiresAt', 'bonusPassReason', 'bonusPassGrantedAt', 'bonusPassMinutes',
+                'batteryLevel', 'batteryCharging', 'batteryUpdatedAt',
+                'pingId', 'pingType', 'pingPlaceName', 'pingPlaceCategory',
+                'pingMessage', 'pingCreatedAt', 'pingAcknowledged', 'updatedAt'
+              ])
+            )
+            ||
+            // Student updates battery telemetry or triggers low-battery / safe-arrival ping (cannot grant own bonus pass!)
+            (
+              existing().studentUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'batteryLevel', 'batteryCharging', 'batteryUpdatedAt',
+                'pingId', 'pingType', 'pingPlaceName', 'pingPlaceCategory',
+                'pingMessage', 'pingCreatedAt', 'pingAcknowledged', 'updatedAt'
+              ])
+            )
+          );
+      }
+    }
+  }
+}

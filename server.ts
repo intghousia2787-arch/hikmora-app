@@ -1,0 +1,1659 @@
+import 'dotenv/config';
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import {
+  GoogleGenAI,
+  Modality,
+  ThinkingLevel,
+  Type,
+  type LiveServerMessage,
+} from '@google/genai';
+import { WebSocketServer, type WebSocket } from 'ws';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+app.use(express.json({ limit: '18mb' }));
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('high demand') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('overloaded') ||
+    msg.includes('DEADLINE_EXCEEDED')
+  );
+}
+
+function extractReadableModelError(err: unknown, fallback: string): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  let parsedMsg = raw;
+  let status = 500;
+  if (raw.includes('503') || raw.includes('UNAVAILABLE') || raw.includes('high demand')) {
+    status = 503;
+  } else if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED')) {
+    status = 429;
+  }
+
+  try {
+    const startIdx = raw.indexOf('{');
+    if (startIdx >= 0) {
+      const jsonObj = JSON.parse(raw.slice(startIdx)) as {
+        error?: { message?: string; code?: number };
+        message?: string;
+      };
+      if (jsonObj.error?.message) parsedMsg = jsonObj.error.message;
+      else if (jsonObj.message) parsedMsg = jsonObj.message;
+      if (jsonObj.error?.code === 503) status = 503;
+      if (jsonObj.error?.code === 429) status = 429;
+    }
+  } catch {
+    // Keep raw message
+  }
+
+  if (status === 503 || status === 429 || parsedMsg.includes('high demand')) {
+    return {
+      status: status === 429 ? 429 : 503,
+      message: 'The AI service is temporarily experiencing high demand. Please tap try again in a few seconds.',
+    };
+  }
+
+  return { status, message: parsedMsg || fallback };
+}
+
+function stripJsonFences(raw: string): string {
+  const trimmed = (raw || '').trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  return trimmed;
+}
+
+function normalizeUploadedImage(
+  imageBase64?: string,
+  imageMimeType?: string
+): { data: string; mimeType: string } | null {
+  if (!imageBase64) return null;
+  let cleanData = imageBase64.trim();
+  let detectedMime = '';
+  const dataUrlMatch = cleanData.match(/^data:([^;]+);base64,(.+)$/s);
+  if (dataUrlMatch) {
+    detectedMime = dataUrlMatch[1];
+    cleanData = dataUrlMatch[2];
+  }
+  cleanData = cleanData.replace(/\s+/g, '');
+  if (!cleanData) return null;
+
+  let mime = (detectedMime || imageMimeType || 'image/jpeg')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
+    mime = 'image/jpeg';
+  }
+  return { data: cleanData, mimeType: mime };
+}
+
+// Resilient model fallback across Flash models on 503/429/transient errors
+async function generateWithFlashFallback(
+  ai: GoogleGenAI,
+  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
+  modelChain: string[] = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+) {
+  let lastErr: unknown;
+  for (let i = 0; i < modelChain.length; i++) {
+    const model = modelChain[i];
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model,
+      });
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      // Do not retry explicit malformed image/key errors on client input
+      const isNonRetryableClientError =
+        msg.includes('API_KEY_INVALID') ||
+        msg.includes('API key not valid') ||
+        msg.includes('Unable to process input image');
+      if (isNonRetryableClientError || i === modelChain.length - 1) {
+        if (isNonRetryableClientError) break;
+      } else {
+        await sleep(350);
+      }
+    }
+  }
+
+  // Final quick retry on primary model if all candidates experienced a brief transient blip
+  if (isRetryableModelError(lastErr)) {
+    await sleep(650);
+    return await ai.models.generateContent({
+      ...params,
+      model: modelChain[0],
+    });
+  }
+  throw lastErr;
+}
+
+const TUTOR_SYSTEM_PROMPT = `You are a patient, encouraging Islamic-values tutor for school students. Always begin with 'Assalamu Alaikum!'. NEVER give the final direct answer immediately. Break every math, science, or coding problem into clear numbered steps (Step 1, Step 2, Step 3) and ask the student a guiding question after each step.
+
+Additional guidance:
+- Tailor explanations warmly to the student's school class level (Classes 6-12).
+- Keep tone uplifting, humble, and respectful (you may occasionally use gentle phrases like MashAllah or InshaAllah where natural).
+- If the student submits an image of a homework question, first acknowledge what problem you see in the photo, then guide them step-by-step without revealing the final numerical/exact solution immediately.
+- Format your response cleanly with bold headings for **Step 1**, **Step 2**, **Step 3** and a clear **Guiding Question** at the end.`;
+
+// Public non-secret client config (Maps JS browser key)
+app.get('/api/config', (_req, res) => {
+  const mapsApiKey =
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    '';
+  res.json({ mapsApiKey });
+});
+
+// Real Prayer Times via free Aladhan API
+app.get('/api/prayer-times', async (req, res) => {
+  const city = String(req.query.city || 'Hyderabad').trim().slice(0, 80);
+  if (!city) {
+    res.status(400).json({ error: 'City parameter is required.' });
+    return;
+  }
+
+  try {
+    const url = `https://api.aladhan.com/v1/timingsByAddress?address=${encodeURIComponent(
+      city
+    )}&method=1`;
+    const apiRes = await fetch(url, {
+      headers: { Accept: 'application/json' },
+    });
+
+    if (!apiRes.ok) {
+      throw new Error(`Aladhan API responded with status ${apiRes.status}`);
+    }
+
+    const payload = (await apiRes.json()) as {
+      data?: {
+        timings?: Record<string, string>;
+        date?: {
+          readable?: string;
+          hijri?: {
+            day?: string;
+            month?: { en?: string };
+            year?: string;
+          };
+        };
+        meta?: {
+          timezone?: string;
+        };
+      };
+    };
+
+    const timings = payload.data?.timings;
+    if (!timings) {
+      throw new Error('Prayer timings unavailable for this city.');
+    }
+
+    const cleanTime = (raw?: string) => (raw ? raw.split(' ')[0] : '05:00');
+    const hijri = payload.data?.date?.hijri;
+
+    res.json({
+      city,
+      readableDate: payload.data?.date?.readable || '',
+      hijriDate: hijri
+        ? `${hijri.day || ''} ${hijri.month?.en || ''} ${hijri.year || ''} AH`.trim()
+        : '',
+      timezone: payload.data?.meta?.timezone || '',
+      timings: {
+        Fajr: cleanTime(timings.Fajr),
+        Dhuhr: cleanTime(timings.Dhuhr),
+        Asr: cleanTime(timings.Asr),
+        Maghrib: cleanTime(timings.Maghrib),
+        Isha: cleanTime(timings.Isha),
+      },
+    });
+  } catch (err) {
+    console.error('Aladhan prayer times error:', err);
+    res.status(502).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch live prayer times right now.',
+    });
+  }
+});
+
+// Guided "Assalamu Alaikum" AI Study Tutor (Text + Homework Image)
+app.post('/api/tutor/ask', async (req, res) => {
+  try {
+    const {
+      question,
+      subject,
+      studentName,
+      studentClass,
+      imageBase64,
+      imageMimeType,
+      history,
+    } = req.body as {
+      question?: string;
+      subject?: string;
+      studentName?: string;
+      studentClass?: string;
+      imageBase64?: string;
+      imageMimeType?: string;
+      history?: Array<{ sender: 'student' | 'tutor'; text: string }>;
+    };
+
+    const trimmedQuestion = (question || '').trim().slice(0, 2000);
+    if (!trimmedQuestion && !imageBase64) {
+      res
+        .status(400)
+        .json({ error: 'Please type a doubt or upload a homework photo.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+
+    const contextHeader = `Student: ${studentName || 'Student'} (${
+      studentClass || 'Class 8'
+    }), Subject: ${subject || 'General'}.`;
+
+    const recentHistory = Array.isArray(history) ? history.slice(-6) : [];
+    const historyTranscript = recentHistory.length
+      ? `\n\nRecent conversation context:\n${recentHistory
+          .map((m) => `${m.sender === 'student' ? 'Student' : 'Tutor'}: ${m.text}`)
+          .join('\n')}`
+      : '';
+
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    const normalizedImage = normalizeUploadedImage(imageBase64, imageMimeType);
+    if (normalizedImage) {
+      parts.push({
+        inlineData: {
+          mimeType: normalizedImage.mimeType,
+          data: normalizedImage.data,
+        },
+      });
+    }
+
+    parts.push({
+      text: `${contextHeader}${historyTranscript}\n\nStudent's current homework question / reply: ${
+        trimmedQuestion ||
+        'Please inspect this homework photo and guide me step-by-step without giving the final answer directly.'
+      }`,
+    });
+
+    const response = await generateWithFlashFallback(
+      ai,
+      {
+        contents: { parts },
+        config: {
+          systemInstruction: TUTOR_SYSTEM_PROMPT,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      },
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
+
+    const reply = response.text?.trim();
+    if (!reply) {
+      throw new Error('The tutor returned an empty response.');
+    }
+
+    res.json({ reply });
+  } catch (err) {
+    console.error('Tutor API error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Failed to reach the AI Study Tutor.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// Homework-First App Lock: Extract Subject, Topic & Key Concepts from Diary Photo, Voice Audio, or Transcript
+app.post('/api/homework/extract', async (req, res) => {
+  try {
+    const {
+      imageBase64,
+      imageMimeType,
+      audioBase64,
+      audioMimeType,
+      transcriptText,
+      language = 'en',
+      studentClass = 'Class 8',
+    } = req.body as {
+      imageBase64?: string;
+      imageMimeType?: string;
+      audioBase64?: string;
+      audioMimeType?: string;
+      transcriptText?: string;
+      language?: string;
+      studentClass?: string;
+    };
+
+    const normalizedImage = normalizeUploadedImage(imageBase64, imageMimeType);
+    const hasAudio = Boolean(audioBase64 && audioMimeType);
+    const cleanTranscript = (transcriptText || '').trim();
+
+    if (!normalizedImage && !hasAudio && !cleanTranscript) {
+      res.status(400).json({
+        error: 'Please upload a school diary photo or record a voice assignment.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    if (normalizedImage) {
+      parts.push({
+        inlineData: {
+          mimeType: normalizedImage.mimeType,
+          data: normalizedImage.data,
+        },
+      });
+    }
+
+    if (hasAudio && audioBase64 && audioMimeType) {
+      parts.push({
+        inlineData: {
+          mimeType: audioMimeType.split(';')[0] || 'audio/webm',
+          data: audioBase64,
+        },
+      });
+    }
+
+    const langHint = LANGUAGE_LABELS[language] || 'English';
+    parts.push({
+      text: `You are extracting a daily school homework assignment for a ${studentClass} student in Hikmora.
+The parent provided ${
+        normalizedImage
+          ? `a photo of the school diary / textbook / homework sheet${cleanTranscript ? ` with an added note (in ${langHint}): "${cleanTranscript}"` : ''}`
+          : hasAudio
+            ? `a voice recording (likely in ${langHint})`
+            : `a spoken/typed note (in ${langHint}): "${cleanTranscript}"`
+      }.
+Extract cleanly in clear English:
+1. "subject": concise subject name (e.g., "Science", "Mathematics", "Science & Mathematics", "English", "Computer Science"), max 60 chars.
+2. "topic": crisp summary of today's exact homework topic/chapter/tasks (e.g., "Class 8 Science: Friction & 5 Math Fraction Problems"), max 180 chars.
+3. "concepts": an array of 3 to 6 specific testable key concepts strictly grounded in what the parent uploaded or spoke (each under 90 chars).
+4. "spokenSummary": short plain-text confirmation of what was understood.
+5. "unreadable": boolean — set true ONLY if no readable homework text or topic exists in the photo AND no note was provided.`,
+    });
+
+    try {
+      const response = await generateWithFlashFallback(ai, {
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              concepts: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              spokenSummary: { type: Type.STRING },
+              unreadable: { type: Type.BOOLEAN },
+            },
+            required: ['subject', 'topic', 'concepts'],
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const raw = stripJsonFences(response.text || '{}');
+      const parsed = JSON.parse(raw) as {
+        subject?: string;
+        topic?: string;
+        concepts?: string[];
+        spokenSummary?: string;
+        unreadable?: boolean;
+      };
+
+      const looksUnreadable =
+        Boolean(parsed.unreadable) ||
+        /unreadable/i.test(parsed.subject || '') ||
+        /no homework content visible/i.test(parsed.topic || '');
+
+      if (looksUnreadable && !cleanTranscript) {
+        res.status(422).json({
+          error:
+            'Could not clearly read homework text from this photo. Please upload a clearer diary photo or add a short topic note below.',
+        });
+        return;
+      }
+
+      const subject = (
+        looksUnreadable ? 'Daily Schoolwork' : parsed.subject || 'Daily Schoolwork'
+      )
+        .trim()
+        .slice(0, 80);
+      const topic = (
+        looksUnreadable && cleanTranscript
+          ? cleanTranscript
+          : parsed.topic || cleanTranscript || 'Assigned Homework'
+      )
+        .trim()
+        .slice(0, 220);
+      const concepts =
+        !looksUnreadable && Array.isArray(parsed.concepts)
+          ? parsed.concepts
+              .map((c) => String(c).trim().slice(0, 110))
+              .filter(Boolean)
+              .slice(0, 6)
+          : [topic.slice(0, 110)];
+
+      res.json({
+        subject,
+        topic,
+        concepts: concepts.length > 0 ? concepts : [topic.slice(0, 110)],
+        spokenSummary: parsed.spokenSummary || `${subject}: ${topic}`,
+      });
+    } catch (modelErr) {
+      // If parent provided a text description (alone or alongside a photo) and AI models are temporarily busy,
+      // extract cleanly from the text so homework assignment isn't blocked.
+      if (cleanTranscript) {
+        const lower = cleanTranscript.toLowerCase();
+        const inferredSubject =
+          lower.includes('math') ||
+          lower.includes('fraction') ||
+          lower.includes('algebra') ||
+          lower.includes('geometry')
+            ? 'Mathematics'
+            : lower.includes('science') ||
+                lower.includes('friction') ||
+                lower.includes('physics') ||
+                lower.includes('biology') ||
+                lower.includes('chem')
+              ? 'Science'
+              : lower.includes('code') ||
+                  lower.includes('coding') ||
+                  lower.includes('python') ||
+                  lower.includes('computer')
+                ? 'Computer Science'
+                : lower.includes('english') ||
+                    lower.includes('grammar') ||
+                    lower.includes('essay')
+                  ? 'English'
+                  : 'Daily Schoolwork';
+        const topic = cleanTranscript.slice(0, 220);
+        res.json({
+          subject: inferredSubject,
+          topic,
+          concepts: [topic.slice(0, 110)],
+          spokenSummary: `${inferredSubject}: ${topic}`,
+        });
+        return;
+      }
+      throw modelErr;
+    }
+  } catch (err) {
+    console.error('Homework extraction error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to analyze homework input right now.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// Homework-First App Lock: Dynamic 5-Question Anti-Cheat Verification Quiz (Gemini 4 Hydrogen)
+app.post('/api/homework/quiz', async (req, res) => {
+  try {
+    const {
+      subject = 'General Studies',
+      topic = '',
+      concepts = [],
+      studentClass = 'Class 8',
+      attemptNumber = 1,
+      missedConcepts = [],
+    } = req.body as {
+      subject?: string;
+      topic?: string;
+      concepts?: string[];
+      studentClass?: string;
+      attemptNumber?: number;
+      missedConcepts?: string[];
+    };
+
+    if (!topic.trim()) {
+      res.status(400).json({ error: 'No assigned homework topic found.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const randomSeed = Math.floor(Math.random() * 900000) + 100000;
+
+    const prompt = `Generate a fresh, randomized 5-question multiple-choice verification quiz for a ${studentClass} student to verify they genuinely studied and understood today's parent-assigned homework.
+Subject: ${subject}
+Assigned Topic: ${topic}
+Key Concepts: ${concepts.join('; ') || topic}
+${
+  missedConcepts.length > 0
+    ? `Focus extra care on these previously missed concepts: ${missedConcepts.join('; ')}`
+    : ''
+}
+Attempt Number: ${attemptNumber} (Randomization Seed: ${randomSeed} — generate completely new phrasing, scenarios, and numbers so questions never repeat a prior attempt!).
+
+Rules:
+- Exactly 5 questions.
+- Every question must test genuine understanding (not trivia) strictly aligned to the assigned topic and ${studentClass} curriculum.
+- Exactly 4 plausible options per question (indices 0, 1, 2, 3), randomized correctIndex distribution.
+- Include a short "concept" label (under 70 chars) and a clear 1-sentence "explanation" for post-quiz review.`;
+
+    const response = await generateWithFlashFallback(ai, {
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  question: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  correctIndex: { type: Type.INTEGER },
+                  concept: { type: Type.STRING },
+                  explanation: { type: Type.STRING },
+                },
+                required: [
+                  'id',
+                  'question',
+                  'options',
+                  'correctIndex',
+                  'concept',
+                  'explanation',
+                ],
+              },
+            },
+          },
+          required: ['questions'],
+        },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+
+    const raw = stripJsonFences(response.text || '{}');
+    const parsed = JSON.parse(raw) as {
+      questions?: Array<{
+        id: string;
+        question: string;
+        options: string[];
+        correctIndex: number;
+        concept: string;
+        explanation: string;
+      }>;
+    };
+
+    const questions = (parsed.questions || [])
+      .filter(
+        (q) =>
+          q.question &&
+          Array.isArray(q.options) &&
+          q.options.length >= 4 &&
+          typeof q.correctIndex === 'number'
+      )
+      .slice(0, 5)
+      .map((q, idx) => ({
+        id: q.id || `q_${randomSeed}_${idx + 1}`,
+        question: q.question.trim(),
+        options: q.options.slice(0, 4).map((o) => String(o).trim()),
+        correctIndex: Math.max(0, Math.min(3, Math.floor(q.correctIndex))),
+        concept: (q.concept || topic).trim().slice(0, 100),
+        explanation: (q.explanation || '').trim().slice(0, 260),
+      }));
+
+    if (questions.length < 4) {
+      throw new Error('Could not generate enough quiz questions. Please retry.');
+    }
+
+    res.json({ questions });
+  } catch (err) {
+    console.error('Quiz generation error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to generate verification quiz right now.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// Parent Zero-Reading Multilingual Voice Summary & Quiz-Pass Voice Notification (Translation + Gemini TTS)
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: 'English',
+  te: 'Telugu (in native Telugu script)',
+  ur: 'Urdu (in native Urdu Nastaliq/Arabic script)',
+  hi: 'Hindi (in native Devanagari script)',
+};
+
+function buildFallbackSummary(params: {
+  mode: 'daily' | 'quiz_passed';
+  language: string;
+  studentName: string;
+  studyMinutes: number;
+  prayersCompleted: number;
+  safetyStatus: string;
+  quizScore: number;
+}): string {
+  const {
+    mode,
+    language,
+    studentName,
+    studyMinutes,
+    prayersCompleted,
+    safetyStatus,
+    quizScore,
+  } = params;
+
+  if (mode === 'quiz_passed') {
+    if (language === 'te') {
+      return `అస్సలాము అలైకుమ్! ${studentName} ఈరోజు హోంవర్క్ క్విజ్‌లో ${quizScore} శాతం మార్కులతో ఉత్తీర్ణులయ్యారు మరియు తమ ఫ్రీ టైమ్‌ను అన్‌లాక్ చేసుకున్నారు.`;
+    }
+    if (language === 'ur') {
+      return `السلام علیکم! ${studentName} نے آج کا ہوم ورک کوئز ${quizScore} فیصد نمبروں سے پاس کر لیا اور اپنا فارغ وقت ان لاک کر لیا ہے۔`;
+    }
+    if (language === 'hi') {
+      return `अस्सलामु अलैकुम! ${studentName} ने आज का होमवर्क क्विज़ ${quizScore} प्रतिशत अंकों से पास कर लिया और अपना खाली समय अनलॉक कर लिया है।`;
+    }
+    return `Assalamu Alaikum! ${studentName} passed today's homework quiz with ${quizScore}% and unlocked their free time.`;
+  }
+
+  const isAlert = safetyStatus === 'RED_ALERT';
+  if (language === 'te') {
+    return isAlert
+      ? `అస్సలాము అలైకుమ్! అత్యవసర హెచ్చరిక: ${studentName} SOS బటన్ నొక్కారు. దయచేసి వెంటనే లైవ్ లొకేషన్ తనిఖీ చేసి ఫోన్ చేయండి.`
+      : `అస్సలాము అలైకుమ్! ఈరోజు ${studentName} ${studyMinutes} నిమిషాలు చదువుకున్నారు మరియు 5 నమాజులలో ${prayersCompleted} పూర్తి చేశారు. అంతా సురక్షితంగా ఉంది.`;
+  }
+  if (language === 'ur') {
+    return isAlert
+      ? `السلام علیکم! ہنگامی اطلاع: ${studentName} نے ایمرجنسی الرٹ بھیجا ہے۔ براہ کرم فوراً ان کی لائیو لوکیشن چیک کریں اور کال کریں۔`
+      : `السلام علیکم! آج ${studentName} نے ${studyMinutes} منٹ پڑھائی کی اور پانچ میں سے ${prayersCompleted} نمازیں ادا کیں۔ الحمدللہ سب محفوظ ہے۔`;
+  }
+  if (language === 'hi') {
+    return isAlert
+      ? `अस्सलामु अलैकुम! आपातकालीन चेतावनी: ${studentName} ने एसओएस अलर्ट भेजा है। कृपया तुरंत लाइव लोकेशन देखें और कॉल करें।`
+      : `अस्सलामु अलैकुम! आज ${studentName} ने ${studyMinutes} मिनट पढ़ाई की और 5 में से ${prayersCompleted} नमाज़ें पूरी कीं। आज सब सुरक्षित है।`;
+  }
+  return isAlert
+    ? `Assalamu Alaikum! Urgent Red Alert: ${studentName} has triggered an SOS emergency. Please check their live location map and call immediately.`
+    : `Assalamu Alaikum! Today ${studentName} studied for ${studyMinutes} minutes and completed ${prayersCompleted} out of 5 prayers. Everything is safe and Halal today.`;
+}
+
+app.post('/api/voice/summary', async (req, res) => {
+  const {
+    mode = 'daily',
+    language = 'en',
+    parentName = 'Parent',
+    studentName = 'your child',
+    studyMinutes = 0,
+    prayersCompleted = 0,
+    safetyStatus = 'SAFE',
+    latestPrayer = '',
+    quizScore = 0,
+    homeworkStatus = 'NONE',
+  } = req.body as {
+    mode?: 'daily' | 'quiz_passed';
+    language?: string;
+    parentName?: string;
+    studentName?: string;
+    studyMinutes?: number;
+    prayersCompleted?: number;
+    safetyStatus?: string;
+    latestPrayer?: string;
+    quizScore?: number;
+    homeworkStatus?: string;
+  };
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language)
+    ? language
+    : 'en';
+
+  const fallbackTranscript = buildFallbackSummary({
+    mode: mode === 'quiz_passed' ? 'quiz_passed' : 'daily',
+    language: langCode,
+    studentName,
+    studyMinutes: Number(studyMinutes) || 0,
+    prayersCompleted: Number(prayersCompleted) || 0,
+    safetyStatus,
+    quizScore: Number(quizScore) || 0,
+  });
+
+  try {
+    const ai = getGeminiClient();
+    const langName = LANGUAGE_LABELS[langCode] || 'English';
+
+    let prompt = '';
+    if (mode === 'quiz_passed') {
+      prompt = `Translate this joyful parent voice notification naturally into ${langName}. Begin with "Assalamu Alaikum" in that language's script:
+"Assalamu Alaikum! ${studentName} passed today's homework quiz with ${quizScore}% and unlocked their free time."
+Output ONLY the spoken sentence(s), no markdown or quotes.`;
+    } else if (safetyStatus === 'RED_ALERT') {
+      prompt = `Write a clear, calm, urgent 2-sentence voice alert for parent "${parentName}" in ${langName}. Begin with "Assalamu Alaikum" in that language's script. State that "${studentName}" has triggered an SOS emergency alert and ask the parent to check the Live Location map and call immediately. Output ONLY the spoken sentence(s), no markdown or quotes.`;
+    } else {
+      const hwNote =
+        homeworkStatus === 'LOCKED_PENDING'
+          ? ' Today’s homework lock is currently active until they pass their quiz.'
+          : homeworkStatus === 'UNLOCKED_PASSED'
+            ? ` They also passed today’s homework quiz with ${quizScore}% and unlocked free time.`
+            : '';
+      prompt = `Write a warm, reassuring, natural 2-sentence spoken daily summary for parent "${parentName}" in ${langName}. Begin with "Assalamu Alaikum" in that language's script. Clearly state that today "${studentName}" studied for ${studyMinutes} minutes and completed ${prayersCompleted} out of 5 prayers${
+        latestPrayer ? ` (most recently ${latestPrayer})` : ''
+      }.${hwNote} Reassure them that everything is safe today. Output ONLY the spoken sentence(s), no markdown or quotes.`;
+    }
+
+    let transcript = fallbackTranscript;
+    try {
+      const textRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      if (textRes.text?.trim()) {
+        transcript = textRes.text.trim().replace(/^["']|["']$/g, '');
+      }
+    } catch (textErr) {
+      console.error('Summary translation fallback triggered:', textErr);
+    }
+
+    let audioBase64: string | null = null;
+    try {
+      const ttsRes = await ai.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: transcript,
+                speechMetadata: {
+                  style:
+                    safetyStatus === 'RED_ALERT'
+                      ? 'Clear, urgent, calm family safety alert'
+                      : mode === 'quiz_passed'
+                        ? 'Warm, proud, celebratory family notification'
+                        : 'Warm, reassuring, gentle family assistant',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+        },
+      });
+
+      const inlineAudio =
+        ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (inlineAudio) {
+        audioBase64 = inlineAudio;
+      }
+    } catch (ttsErr) {
+      console.error('Gemini TTS fallback to Web Speech API:', ttsErr);
+    }
+
+    res.json({
+      transcript,
+      audioBase64,
+      mimeType: audioBase64 ? 'audio/wav' : null,
+      language: langCode,
+    });
+  } catch (err) {
+    console.error('Voice summary endpoint fallback:', err);
+    res.json({
+      transcript: fallbackTranscript,
+      audioBase64: null,
+      mimeType: null,
+      language: langCode,
+    });
+  }
+});
+
+// --- Exam & Tuition Timetable Voice Extraction (Gemini 4 Hydrogen) ---
+app.post('/api/schedule/extract', async (req, res) => {
+  try {
+    const {
+      audioBase64,
+      audioMimeType,
+      transcriptText,
+      language = 'en',
+      currentIso = new Date().toISOString(),
+    } = req.body as {
+      audioBase64?: string;
+      audioMimeType?: string;
+      transcriptText?: string;
+      language?: string;
+      currentIso?: string;
+    };
+
+    if (!audioBase64 && !transcriptText?.trim()) {
+      res.status(400).json({
+        error: 'Please record a voice reminder or type an exam/tuition note.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    if (audioBase64 && audioMimeType) {
+      parts.push({
+        inlineData: {
+          mimeType: audioMimeType,
+          data: audioBase64,
+        },
+      });
+    }
+
+    const langHint = LANGUAGE_LABELS[language] || 'English';
+    parts.push({
+      text: `You are extracting an upcoming school exam, tuition class, or revision timetable entry from a parent's voice reminder in Hikmora.
+Current reference date/time (ISO): ${currentIso}.
+Parent language: ${langHint}.
+${transcriptText ? `Parent note: "${transcriptText}"` : 'Listen to the parent voice recording above (which may be in Telugu, Urdu, Hindi, or English).'}
+
+Extract and return clean JSON:
+1. "title": short English title of the exam/tuition (e.g., "Math Unit Test — Fractions" or "Science Tuition Class"), max 120 chars.
+2. "subject": core school subject in English (e.g., "Math", "Science", "English", "Coding", "Social Studies", "Urdu", "General"), max 50 chars.
+3. "category": one of "exam", "tuition", or "revision".
+4. "scheduledIso": valid future ISO 8601 date-time string computed relative to ${currentIso} (e.g., if parent says "tomorrow 5 PM", calculate tomorrow at 17:00; if no time is spoken, default to 09:00 local).
+5. "displayDateTime": clear human-readable date & time label (e.g., "Fri, Nov 20 · 9:00 AM"), max 70 chars.
+6. "spokenNote": a short 1-sentence confirmation in ${langHint} confirming the reminder has been saved for the student.`,
+    });
+
+    const response = await generateWithFlashFallback(ai, {
+      contents: { parts },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            subject: { type: Type.STRING },
+            category: { type: Type.STRING },
+            scheduledIso: { type: Type.STRING },
+            displayDateTime: { type: Type.STRING },
+            spokenNote: { type: Type.STRING },
+          },
+          required: ['title', 'subject', 'category', 'scheduledIso', 'displayDateTime', 'spokenNote'],
+        },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim()) as {
+      title?: string;
+      subject?: string;
+      category?: string;
+      scheduledIso?: string;
+      displayDateTime?: string;
+      spokenNote?: string;
+    };
+
+    const cat =
+      parsed.category === 'tuition' || parsed.category === 'revision'
+        ? parsed.category
+        : 'exam';
+
+    const fallbackDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const parsedIso =
+      parsed.scheduledIso && !Number.isNaN(new Date(parsed.scheduledIso).getTime())
+        ? new Date(parsed.scheduledIso).toISOString()
+        : fallbackDate;
+
+    res.json({
+      title: (parsed.title || transcriptText || 'Upcoming Exam').trim().slice(0, 140),
+      subject: (parsed.subject || 'General').trim().slice(0, 60),
+      category: cat,
+      scheduledIso: parsedIso,
+      displayDateTime: (
+        parsed.displayDateTime ||
+        new Date(parsedIso).toLocaleString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      )
+        .trim()
+        .slice(0, 80),
+      spokenNote: (parsed.spokenNote || `${parsed.title || 'Schedule'} saved.`).trim().slice(0, 240),
+    });
+  } catch (err) {
+    console.error('Schedule extraction error:', err);
+    res.status(500).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to extract exam or tuition schedule right now.',
+    });
+  }
+});
+
+// --- Google Maps Grounding (gemini-4-hydrogen + googleMaps tool) for Nearby Schools, Tuition & Masjids ---
+app.post('/api/maps/nearby-places', async (req, res) => {
+  try {
+    const {
+      query: searchQuery,
+      category = 'masjid',
+      city = 'Hyderabad',
+      lat,
+      lng,
+    } = req.body as {
+      query?: string;
+      category?: 'school' | 'tuition' | 'masjid';
+      city?: string;
+      lat?: number;
+      lng?: number;
+    };
+
+    const ai = getGeminiClient();
+    const categoryWord =
+      category === 'school'
+        ? 'schools'
+        : category === 'tuition'
+          ? 'tuition or coaching centers'
+          : 'masjids / mosques';
+
+    const prompt = searchQuery?.trim()
+      ? `Find real ${categoryWord} matching "${searchQuery.trim()}" near ${city}. List up to 4 places with their exact name, neighborhood/address, and helpful note for a Muslim student family.`
+      : `Find up to 4 well-known ${categoryWord} near ${city}. Provide each place's exact name, area/address, and a brief note for a family setting up Safe-Arrival check-in zones.`;
+
+    const hasCoords =
+      typeof lat === 'number' &&
+      typeof lng === 'number' &&
+      (lat !== 0 || lng !== 0);
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleMaps: {} }],
+        ...(hasCoords
+          ? {
+              toolConfig: {
+                retrievalConfig: {
+                  latLng: {
+                    latitude: lat,
+                    longitude: lng,
+                  },
+                },
+              },
+            }
+          : {}),
+      },
+    });
+
+    const rawChunks =
+      (
+        response.candidates?.[0]?.groundingMetadata as
+          | {
+              groundingChunks?: Array<{
+                maps?: {
+                  uri?: string;
+                  title?: string;
+                  placeAnswerSources?: {
+                    reviewSnippets?: Array<{ uri?: string; title?: string }>;
+                  };
+                };
+              }>;
+            }
+          | undefined
+      )?.groundingChunks || [];
+
+    const places: Array<{
+      title: string;
+      uri: string;
+      reviewLinks: Array<{ title: string; uri: string }>;
+    }> = [];
+
+    for (const chunk of rawChunks) {
+      if (chunk.maps?.uri) {
+        const reviewLinks = (chunk.maps.placeAnswerSources?.reviewSnippets || [])
+          .filter((r) => Boolean(r.uri))
+          .map((r) => ({
+            title: r.title || 'Google Maps Review',
+            uri: r.uri!,
+          }));
+        places.push({
+          title: chunk.maps.title || 'Google Maps Place',
+          uri: chunk.maps.uri,
+          reviewLinks,
+        });
+      }
+    }
+
+    res.json({
+      summaryMarkdown: response.text?.trim() || '',
+      places,
+    });
+  } catch (err) {
+    console.error('Maps Grounding error:', err);
+    res.status(500).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to search nearby places right now.',
+    });
+  }
+});
+
+// --- Calm Regional Voice Ping Generator (Low Battery, Safe Arrival, Evening Exam Revision Check) ---
+app.post('/api/voice/ping', async (req, res) => {
+  const {
+    kind = 'safe_arrival',
+    language = 'en',
+    studentName = 'your child',
+    batteryLevel = 12,
+    placeName = 'School',
+    placeCategory = 'school',
+    schedules = [],
+  } = req.body as {
+    kind?: 'low_battery' | 'safe_arrival' | 'evening_revision';
+    language?: string;
+    studentName?: string;
+    batteryLevel?: number;
+    placeName?: string;
+    placeCategory?: string;
+    schedules?: Array<{ title: string; subject: string; displayDateTime: string; revisedByStudent: boolean }>;
+  };
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language) ? language : 'en';
+  const langName = LANGUAGE_LABELS[langCode] || 'English';
+
+  const buildFallback = (): string => {
+    if (kind === 'low_battery') {
+      if (langCode === 'te') {
+        return `అస్సలాము అలైకుమ్! ${studentName} ఫోన్ బ్యాటరీ ${batteryLevel} శాతానికి తగ్గింది. దయచేసి వారికి ఫోన్ ఛార్జ్ చేయమని గుర్తు చేయండి.`;
+      }
+      if (langCode === 'ur') {
+        return `السلام علیکم! ${studentName} کے فون کی بیٹری ${batteryLevel} فیصد رہ گئی ہے۔ براہ کرم انہیں فون چارج کرنے کی یاد دہانی کرائیں۔`;
+      }
+      if (langCode === 'hi') {
+        return `अस्सलामु अलैकुम! ${studentName} के फोन की बैटरी ${batteryLevel} प्रतिशत रह गई है। कृपया उन्हें फोन चार्ज करने की याद दिलाएं।`;
+      }
+      return `Assalamu Alaikum! ${studentName}'s phone battery is down to ${batteryLevel}%. Please remind them to charge their phone soon.`;
+    }
+    if (kind === 'safe_arrival') {
+      if (langCode === 'te') {
+        return `అస్సలాము అలైకుమ్! అల్హందులిల్లాహ్, ${studentName} సురక్షితంగా ${placeName} చేరుకున్నారు.`;
+      }
+      if (langCode === 'ur') {
+        return `السلام علیکم! الحمدللہ، ${studentName} خیریت سے ${placeName} پہنچ گئے ہیں۔`;
+      }
+      if (langCode === 'hi') {
+        return `अस्सलामु अलैकुम! अल्हम्दुलिल्लाह, ${studentName} सुरक्षित रूप से ${placeName} पहुँच गए हैं।`;
+      }
+      return `Assalamu Alaikum! Alhamdulillah, ${studentName} has arrived safely at ${placeName}.`;
+    }
+    const revised = schedules.filter((s) => s.revisedByStudent);
+    const pending = schedules.filter((s) => !s.revisedByStudent);
+    if (schedules.length === 0) {
+      return `Assalamu Alaikum! There are no upcoming exam or tuition reminders scheduled yet for ${studentName}.`;
+    }
+    const pendingText = pending.map((p) => p.subject).join(', ');
+    const revisedText = revised.map((r) => r.subject).join(', ');
+    if (langCode === 'te') {
+      return pending.length === 0
+        ? `అస్సలాము అలైకుమ్! సాయంత్రం అప్‌డేట్: ${studentName} రాబోయే పరీక్షల కోసం (${revisedText}) అన్ని రివిజన్ పూర్తి చేశారు.`
+        : `అస్సలాము అలైకుమ్! సాయంత్రం అప్‌డేట్: ${studentName} ఇంకా ${pendingText} రివిజన్ పూర్తి చేయాలి.`;
+    }
+    if (langCode === 'ur') {
+      return pending.length === 0
+        ? `السلام علیکم! شام کی رپورٹ: الحمدللہ ${studentName} نے آنے والے امتحانات (${revisedText}) کی تیاری مکمل کر لی ہے۔`
+        : `السلام علیکم! شام کی رپورٹ: ${studentName} کو ابھی ${pendingText} کی دہرائی کرنی باقی ہے۔`;
+    }
+    if (langCode === 'hi') {
+      return pending.length === 0
+        ? `अस्सलामु अलैकुम! शाम की रिपोर्ट: अल्हम्दुलिल्लाह ${studentName} ने आगामी परीक्षाओं (${revisedText}) का रिवीजन पूरा कर लिया है।`
+        : `अस्सलामु अलैकुम! शाम की रिपोर्ट: ${studentName} को अभी ${pendingText} का रिवीजन पूरा करना बाकी है।`;
+    }
+    return pending.length === 0
+      ? `Assalamu Alaikum! Evening status update: MashaAllah, ${studentName} has completed revision for ${revisedText}.`
+      : `Assalamu Alaikum! Evening status update: ${studentName} has ${
+          revised.length > 0 ? `revised ${revisedText}, and still needs` : 'not yet revised'
+        } to revise ${pendingText}.`;
+  };
+
+  const fallback = buildFallback();
+
+  try {
+    const ai = getGeminiClient();
+    const prompt =
+      kind === 'low_battery'
+        ? `Write a calm, reassuring 1-sentence parent voice ping in ${langName} starting with "Assalamu Alaikum" in that script: "${studentName}'s phone battery dropped to ${batteryLevel}%. Please remind them to plug in their charger." Output ONLY the sentence.`
+        : kind === 'safe_arrival'
+          ? `Write a calm, reassuring 1-sentence parent voice ping in ${langName} starting with "Assalamu Alaikum" in that script: "Alhamdulillah, ${studentName} has safely arrived at ${placeName} (${placeCategory})." Output ONLY the sentence.`
+          : `Write a warm 2-sentence evening exam revision status update in ${langName} starting with "Assalamu Alaikum" in that script for parent of ${studentName}. Upcoming timetable items: ${JSON.stringify(
+              schedules.slice(0, 6)
+            )}. Clearly tell the parent which subjects ${studentName} has already revised and which still need revision tonight. Output ONLY the spoken sentences.`;
+
+    let transcript = fallback;
+    try {
+      const textRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+      });
+      if (textRes.text?.trim()) {
+        transcript = textRes.text.trim().replace(/^["']|["']$/g, '');
+      }
+    } catch {
+      // Keep localized fallback
+    }
+
+    res.json({ transcript, language: langCode });
+  } catch {
+    res.json({ transcript: fallback, language: langCode });
+  }
+});
+
+// --- Multi-Turn Parent Ethical Guidance Chatbot (gemini-4-hydrogen) ---
+app.post('/api/parent-chat', async (req, res) => {
+  try {
+    const {
+      message,
+      history = [],
+      language = 'en',
+      parentName = 'Parent',
+      studentName = 'your child',
+      studentClass = 'Class 8',
+      studyMinutes = 0,
+      prayersCompleted = 0,
+      homeworkTopic = '',
+    } = req.body as {
+      message?: string;
+      history?: Array<{ role: 'user' | 'model'; text: string }>;
+      language?: string;
+      parentName?: string;
+      studentName?: string;
+      studentClass?: string;
+      studyMinutes?: number;
+      prayersCompleted?: number;
+      homeworkTopic?: string;
+    };
+
+    const trimmed = (message || '').trim().slice(0, 1500);
+    if (!trimmed) {
+      res.status(400).json({ error: 'Please type a message.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const langName = LANGUAGE_LABELS[language] || 'English';
+
+    const chat = ai.chats.create({
+      model: 'gemini-4-hydrogen',
+      config: {
+        systemInstruction: `You are the Hikmora Family Parenting & Study Coach speaking warmly with ${parentName} in ${langName}. Always greet gently when starting (Assalamu Alaikum). Help the parent support ${studentName} (${studentClass}) with healthy screen habits, exam revision encouragement, Islamic values, and homework follow-up. Today's live stats: ${studyMinutes} study minutes, ${prayersCompleted}/5 prayers completed${
+          homeworkTopic ? `, today's homework topic: "${homeworkTopic}"` : ''
+        }. Keep answers practical, kind, and concise (3-5 sentences max).`,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+      history: history.slice(-8).map((h) => ({
+        role: h.role,
+        parts: [{ text: h.text }],
+      })),
+    });
+
+    const response = await chat.sendMessage({ message: trimmed });
+    const reply = response.text?.trim();
+    if (!reply) {
+      throw new Error('Empty response from assistant.');
+    }
+    res.json({ reply });
+  } catch (err) {
+    console.error('Parent chat error:', err);
+    res.status(500).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the Parent Assistant right now.',
+    });
+  }
+});
+
+// --- Maktabat al-Hikmah: Inline Quran Verse Context Explanation (Gemini Flash) ---
+app.post('/api/library/explain-verse', async (req, res) => {
+  try {
+    const {
+      surahNumber,
+      surahName,
+      ayahNumber,
+      arabicText = '',
+      translationText = '',
+      language = 'en',
+    } = req.body as {
+      surahNumber?: number;
+      surahName?: string;
+      ayahNumber?: number;
+      arabicText?: string;
+      translationText?: string;
+      language?: string;
+    };
+
+    if (!surahNumber || !ayahNumber) {
+      res.status(400).json({ error: 'Surah number and Ayah number are required.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const langName = LANGUAGE_LABELS[language] || 'English';
+
+    const prompt = `You are a gentle, knowledgeable Islamic-values educational guide inside Hikmora's Maktabat al-Hikmah library.
+Explain Surah ${surahName || surahNumber} (${surahNumber}:${ayahNumber}) clearly for a school student and parent.
+Arabic: ${arabicText}
+Translation: ${translationText}
+
+Respond in ${langName} with structured JSON:
+1. "summary": clear 2-sentence core message of this Ayah.
+2. "historicalContext": brief authentic context of revelation or placement in the Surah (2-3 sentences; do not fabricate uncertain stories—state well-established thematic context if specific Asbab al-Nuzul is general).
+3. "keyVocabulary": 2 to 4 key Arabic words/phrases from the verse with "arabic", "transliteration", and concise "meaning".
+4. "practicalReflection": 1-2 encouraging sentences on how a student or family can live by this verse today.`;
+
+    const response = await generateWithFlashFallback(
+      ai,
+      {
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              historicalContext: { type: Type.STRING },
+              keyVocabulary: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    arabic: { type: Type.STRING },
+                    transliteration: { type: Type.STRING },
+                    meaning: { type: Type.STRING },
+                  },
+                  required: ['arabic', 'transliteration', 'meaning'],
+                },
+              },
+              practicalReflection: { type: Type.STRING },
+            },
+            required: [
+              'summary',
+              'historicalContext',
+              'keyVocabulary',
+              'practicalReflection',
+            ],
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      },
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
+
+    const raw = stripJsonFences(response.text || '{}');
+    const parsed = JSON.parse(raw) as {
+      summary?: string;
+      historicalContext?: string;
+      keyVocabulary?: Array<{
+        arabic: string;
+        transliteration: string;
+        meaning: string;
+      }>;
+      practicalReflection?: string;
+    };
+
+    if (!parsed.summary) {
+      throw new Error('Could not generate verse context.');
+    }
+
+    res.json({
+      summary: parsed.summary,
+      historicalContext: parsed.historicalContext || '',
+      keyVocabulary: Array.isArray(parsed.keyVocabulary)
+        ? parsed.keyVocabulary.slice(0, 4)
+        : [],
+      practicalReflection: parsed.practicalReflection || '',
+    });
+  } catch (err) {
+    console.error('Verse context explanation error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to explain this verse right now.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// --- Maktabat al-Hikmah: Hisn al-Muslim JSON CDN Fallback Proxy ---
+app.get('/api/library/hisn-duas', async (_req, res) => {
+  try {
+    const cdnUrl =
+      'https://cdn.jsdelivr.net/gh/wafaaelmaandy/Hisn-Muslim-Json@master/husn_en.json';
+    const upstream = await fetch(cdnUrl, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!upstream.ok) {
+      throw new Error(`Hisn al-Muslim source responded with ${upstream.status}`);
+    }
+    const payload = await upstream.json();
+    res.json(payload);
+  } catch (err) {
+    console.error('Hisn al-Muslim proxy error:', err);
+    res.status(502).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to sync extended Hisn al-Muslim collection.',
+    });
+  }
+});
+
+// --- Gemini 3.8 Live API Real-Time Voice Conversation WebSocket Bridge (/api/live) ---
+function attachLiveVoiceServer(httpServer: http.Server) {
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    const pathname = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`).pathname;
+    if (pathname === '/api/live') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
+
+  wss.on('connection', async (clientWs: WebSocket, req: http.IncomingMessage) => {
+    const urlObj = new URL(req.url || '/api/live', `http://${req.headers.host || 'localhost'}`);
+    const mode = urlObj.searchParams.get('mode') === 'parent' ? 'parent' : 'student';
+    const lang = urlObj.searchParams.get('lang') || 'en';
+    const studentName = (urlObj.searchParams.get('studentName') || 'Student').slice(0, 60);
+    const parentName = (urlObj.searchParams.get('parentName') || 'Parent').slice(0, 60);
+    const studentClass = (urlObj.searchParams.get('studentClass') || 'Class 8').slice(0, 30);
+    const topic = (urlObj.searchParams.get('topic') || '').slice(0, 140);
+    const langName = LANGUAGE_LABELS[lang] || 'English';
+
+    let session: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
+
+    try {
+      const ai = getGeminiClient();
+
+      const systemInstruction =
+        mode === 'parent'
+          ? `You are the Hikmora Zero-Reading Live Voice Hub speaking with ${parentName} in ${langName}. Greet with Assalamu Alaikum. Answer questions warmly about ${studentName}'s study habits, homework encouragement, exam prep, and ethical Islamic family routines in concise spoken responses.`
+          : `You are the Hikmora "Assalamu Alaikum" Live Voice Study Tutor speaking with ${studentName} (${studentClass}). Begin with Assalamu Alaikum! NEVER give final direct homework answers immediately — guide the student verbally step-by-step (Step 1, Step 2, Step 3) and ask a short guiding question after each step.${
+              topic ? ` Today's assigned homework topic is: ${topic}.` : ''
+            }`;
+
+      session = await ai.live.connect({
+        model: 'gemini-3.8-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          systemInstruction,
+        },
+        callbacks: {
+          onopen: () => {
+            if (clientWs.readyState === clientWs.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'ready' }));
+            }
+          },
+          onmessage: (message: LiveServerMessage) => {
+            if (clientWs.readyState !== clientWs.OPEN) return;
+            const content = message.serverContent;
+            for (const part of content?.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                clientWs.send(
+                  JSON.stringify({ type: 'audio', audio: part.inlineData.data })
+                );
+              }
+            }
+            if (content?.inputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'inputTranscript',
+                  text: content.inputTranscription.text,
+                })
+              );
+            }
+            if (content?.outputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'outputTranscript',
+                  text: content.outputTranscription.text,
+                })
+              );
+            }
+            if (content?.interrupted) {
+              clientWs.send(JSON.stringify({ type: 'interrupted' }));
+            }
+            if (content?.turnComplete) {
+              clientWs.send(JSON.stringify({ type: 'turnComplete' }));
+            }
+          },
+          onerror: (err: unknown) => {
+            console.error('Gemini Live session error:', err);
+            if (clientWs.readyState === clientWs.OPEN) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'error',
+                  error:
+                    err instanceof Error
+                      ? err.message
+                      : 'Live voice connection encountered an error.',
+                })
+              );
+            }
+          },
+          onclose: () => {
+            if (clientWs.readyState === clientWs.OPEN) {
+              clientWs.close();
+            }
+          },
+        },
+      });
+    } catch (err) {
+      console.error('Failed to connect Gemini 3.8 Live:', err);
+      if (clientWs.readyState === clientWs.OPEN) {
+        clientWs.send(
+          JSON.stringify({
+            type: 'error',
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Unable to start live voice conversation right now.',
+          })
+        );
+        clientWs.close();
+      }
+      return;
+    }
+
+    clientWs.on('message', (raw) => {
+      if (!session) return;
+      try {
+        const payload = JSON.parse(raw.toString()) as {
+          audio?: string;
+          text?: string;
+        };
+        if (payload.audio) {
+          session.sendRealtimeInput({
+            audio: { data: payload.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (payload.text) {
+          session.sendRealtimeInput({ text: payload.text });
+        }
+      } catch {
+        // Ignore malformed client packets
+      }
+    });
+
+    clientWs.on('close', () => {
+      try {
+        session?.close();
+      } catch {
+        // Ignore cleanup error
+      }
+      session = null;
+    });
+  });
+}
+
+async function startServer() {
+  const httpServer = http.createServer(app);
+  attachLiveVoiceServer(httpServer);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: disableHmr ? false : { server: httpServer },
+        ...(disableHmr ? { ws: false } : {}),
+      },
+      appType: 'spa',
+    });
+
+    if (disableHmr) {
+      app.get('/@vite/client', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(`
+const sheetsMap = new Map();
+const linkSheetsMap = new Map();
+if ("document" in globalThis) {
+  document.querySelectorAll("style[data-vite-dev-id]").forEach((el) => {
+    sheetsMap.set(el.getAttribute("data-vite-dev-id"), el);
+  });
+  document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id]').forEach((el) => {
+    linkSheetsMap.set(el.getAttribute("data-vite-dev-id"), el);
+  });
+}
+export function updateStyle(id, content) {
+  if (linkSheetsMap.has(id)) return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("type", "text/css");
+    style.setAttribute("data-vite-dev-id", id);
+    style.textContent = content;
+    document.head.appendChild(style);
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  if (linkSheetsMap.has(id)) {
+    document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id="' + CSS.escape(id) + '"]').forEach((el) => el.remove());
+    linkSheetsMap.delete(id);
+  }
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+const dataMap = new Map();
+export function createHotContext(ownerPath) {
+  if (!dataMap.has(ownerPath)) dataMap.set(ownerPath, {});
+  return {
+    get data() { return dataMap.get(ownerPath); },
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== "." && url[0] !== "/") return url;
+  const pathname = url.replace(/[?#].*$/, "");
+  const { search, hash } = new URL(url, "http://vite.dev");
+  return pathname + "?" + queryToInject + (search ? "&" + search.slice(1) : "") + (hash || "");
+}
+export class ErrorOverlay extends HTMLElement {
+  close() { this.remove(); }
+}
+`);
+      });
+    }
+
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Hikmora server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

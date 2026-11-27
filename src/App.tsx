@@ -1,0 +1,285 @@
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth } from './lib/firebase';
+import {
+  subscribeEngagementState,
+  subscribeFamily,
+  subscribeFamilyEvents,
+  subscribeSafePlaces,
+  subscribeSchedules,
+  subscribeTeachBackNotes,
+  subscribeTutorMessages,
+  subscribeUserProfile,
+  updateUserRoleMode,
+} from './lib/familyService';
+import type {
+  EngagementState,
+  FamilyDoc,
+  FamilyEvent,
+  SafePlace,
+  ScheduleItem,
+  TeachBackNote,
+  TutorMessage,
+  UserProfile,
+  UserRole,
+} from './lib/types';
+import { AuthOnboarding } from './components/AuthOnboarding';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ParentDashboard } from './components/ParentDashboard';
+import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
+import { StudentDashboard } from './components/StudentDashboard';
+import { OfflineIndicator } from './components/PWAInstallControls';
+import { ThemeProvider } from './lib/theme';
+
+type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent';
+
+function HikmoraApp() {
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [family, setFamily] = useState<FamilyDoc | null>(null);
+  const [events, setEvents] = useState<FamilyEvent[]>([]);
+  const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([]);
+  const [teachBackNotes, setTeachBackNotes] = useState<TeachBackNote[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [safePlaces, setSafePlaces] = useState<SafePlace[]>([]);
+  const [engagement, setEngagement] = useState<EngagementState | null>(null);
+
+  const [screen, setScreen] = useState<AppScreen>('splash');
+  const [selectedRole, setSelectedRole] = useState<UserRole>('student');
+  const [mapsApiKey, setMapsApiKey] = useState<string>(
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
+  );
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  // Listen for Google Maps Platform Demo Key quota errors (persisted at app root)
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  // Load Maps JS browser key fallback from server config if not in Vite env
+  useEffect(() => {
+    if (mapsApiKey) return;
+    fetch('/api/config')
+      .then((r) => r.json())
+      .then((d: { mapsApiKey?: string }) => {
+        if (d.mapsApiKey) setMapsApiKey(d.mapsApiKey);
+      })
+      .catch(() => {
+        // Handled cleanly in map view
+      });
+  }, [mapsApiKey]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setProfile(null);
+        setFamily(null);
+        setEvents([]);
+        setTutorMessages([]);
+        setTeachBackNotes([]);
+        setSchedules([]);
+        setSafePlaces([]);
+        setEngagement(null);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Real-time UserProfile listener (only when authenticated)
+  useEffect(() => {
+    if (!authReady || !authUser) return;
+    return subscribeUserProfile(authUser.uid, (prof) => {
+      setProfile(prof);
+    });
+  }, [authReady, authUser]);
+
+  // Real-time Family listener
+  useEffect(() => {
+    if (!authReady || !authUser || !profile?.familyCode) {
+      setFamily(null);
+      return;
+    }
+    return subscribeFamily(profile.familyCode, (fam) => {
+      setFamily(fam);
+    });
+  }, [authReady, authUser, profile?.familyCode]);
+
+  // Real-time Events, Tutor Messages, Teach-Me-Back Notes, Schedules, Safe Places & Engagement listeners
+  useEffect(() => {
+    if (!authReady || !authUser || !family) {
+      setEvents([]);
+      setTutorMessages([]);
+      setTeachBackNotes([]);
+      setSchedules([]);
+      setSafePlaces([]);
+      setEngagement(null);
+      return;
+    }
+    const isParentMember = family.parentUid === authUser.uid;
+    const unsubEvents = subscribeFamilyEvents(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setEvents
+    );
+    const unsubMessages = subscribeTutorMessages(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setTutorMessages
+    );
+    const unsubNotes = subscribeTeachBackNotes(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setTeachBackNotes
+    );
+    const unsubSchedules = subscribeSchedules(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setSchedules
+    );
+    const unsubPlaces = subscribeSafePlaces(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setSafePlaces
+    );
+    const unsubEngagement = subscribeEngagementState(
+      family.familyCode,
+      setEngagement
+    );
+
+    return () => {
+      unsubEvents();
+      unsubMessages();
+      unsubNotes();
+      unsubSchedules();
+      unsubPlaces();
+      unsubEngagement();
+    };
+  }, [authReady, authUser, family?.familyCode, family?.parentUid]);
+
+  const handleSelectRole = (role: UserRole) => {
+    setSelectedRole(role);
+    setScreen('auth');
+  };
+
+  const handleOnboardingComplete = (role: UserRole) => {
+    setSelectedRole(role);
+    setScreen(role === 'parent' ? 'parent' : 'student');
+  };
+
+  const handleVerifiedStudentExit = async () => {
+    if (authUser && family && family.parentUid === authUser.uid) {
+      await updateUserRoleMode(authUser.uid, 'parent').catch(() => {});
+      setScreen('parent');
+    } else {
+      await auth.signOut();
+      setScreen('role');
+    }
+  };
+
+  const handleSwitchToStudentFromParent = async () => {
+    if (authUser) {
+      await updateUserRoleMode(authUser.uid, 'student').catch(() => {});
+    }
+    setScreen('student');
+  };
+
+  const handleSignOut = async () => {
+    await auth.signOut();
+    setScreen('role');
+  };
+
+  return (
+    <div className="min-h-screen hikmora-global-bg text-[#1C1917] dark:text-[#F8FAFC] transition-colors duration-200">
+      {/* Required Google Maps Platform Demo Quota Banner (Case A) */}
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-200 dark:border-amber-500/40 text-amber-900 dark:text-amber-100 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 dark:text-amber-200 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
+      {!authReady ? (
+        <div className="min-h-screen flex items-center justify-center p-6">
+          <div className="text-center space-y-2">
+            <p className="font-display text-3xl font-semibold text-[#065F46] dark:text-[#F59E0B]">
+              Hikmora
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-300">
+              Connecting securely to your family hub...
+            </p>
+          </div>
+        </div>
+      ) : screen === 'splash' || screen === 'role' ? (
+        <SplashAndRoleScreen
+          initialStep={screen}
+          onSelectRole={handleSelectRole}
+        />
+      ) : screen === 'auth' || !authUser || !family ? (
+        <AuthOnboarding
+          selectedRole={selectedRole}
+          authUser={authUser}
+          profile={profile}
+          family={family}
+          onBack={() => setScreen('role')}
+          onComplete={handleOnboardingComplete}
+        />
+      ) : screen === 'student' ? (
+        <StudentDashboard
+          family={family}
+          actorUid={authUser.uid}
+          tutorMessages={tutorMessages}
+          teachBackNotes={teachBackNotes}
+          schedules={schedules}
+          safePlaces={safePlaces}
+          engagement={engagement}
+          onVerifiedExit={() => void handleVerifiedStudentExit()}
+        />
+      ) : (
+        <ParentDashboard
+          family={family}
+          actorUid={authUser.uid}
+          events={events}
+          teachBackNotes={teachBackNotes}
+          schedules={schedules}
+          safePlaces={safePlaces}
+          engagement={engagement}
+          mapsApiKey={mapsApiKey}
+          onSwitchToStudentMode={() => void handleSwitchToStudentFromParent()}
+          onSignOut={() => void handleSignOut()}
+        />
+      )}
+      <OfflineIndicator />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <HikmoraApp />
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+}

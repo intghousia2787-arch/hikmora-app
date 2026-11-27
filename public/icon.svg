@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="emeraldBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#065F46" />
+      <stop offset="100%" stop-color="#042F2E" />
+    </linearGradient>
+    <linearGradient id="warmGold" x1="120" y1="90" x2="392" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#emeraldBg)" />
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="4" />
+  <!-- 8-pointed Rub el Hizb geometric star -->
+  <g transform="translate(256 256)">
+    <rect x="-112" y="-112" width="224" height="224" rx="16" stroke="url(#warmGold)" stroke-width="10" fill="none" />
+    <rect x="-112" y="-112" width="224" height="224" rx="16" transform="rotate(45)" stroke="url(#warmGold)" stroke-width="10" fill="none" />
+    <circle cx="0" cy="0" r="68" fill="#042F2E" stroke="#FDE68A" stroke-width="5" />
+    <!-- Qalam (Calligraphy Pen) nib pointing upward -->
+    <path d="M0 -48 L24 -4 L12 34 L-12 34 L-24 -4 Z" fill="url(#warmGold)" />
+    <line x1="0" y1="-48" x2="0" y2="-8" stroke="#042F2E" stroke-width="4" stroke-linecap="round" />
+    <circle cx="0" cy="-6" r="4.5" fill="#042F2E" />
+    <rect x="-14" y="34" width="28" height="10" rx="4" fill="#FDE68A" />
+  </g>
+</svg>

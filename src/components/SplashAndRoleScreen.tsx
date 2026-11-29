@@ -7,6 +7,7 @@ import {
   PWAInstallButton,
   StoreReadinessButton,
 } from './PWAInstallControls';
+import { AppGuideButton } from './WelcomeTutorialModal';
 
 interface SplashAndRoleScreenProps {
   initialStep?: 'splash' | 'role';
@@ -36,6 +37,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
             </div>
             <div className="flex items-center gap-2.5">
               <PWAInstallButton />
+              <AppGuideButton compactOnMobile />
               <ThemeToggleButton />
               <button
                 type="button"
@@ -151,6 +153,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
           </button>
           <div className="flex items-center gap-2.5">
             <PWAInstallButton />
+            <AppGuideButton compactOnMobile />
             <ThemeToggleButton />
             <span className="hidden sm:inline text-xs font-medium text-emerald-100">
               Select Role to Continue
@@ -193,19 +196,19 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
                 safety.
               </p>
 
-              <div className="space-y-2.5 text-sm text-slate-700 border-t border-stone-100 pt-5">
+              <div className="space-y-2.5 text-sm text-slate-700 dark:text-emerald-100 border-t border-stone-100 dark:border-emerald-800 pt-5">
                 <div className="flex items-center gap-2.5">
-                  <BookOpen className="w-4 h-4 text-[#065F46] shrink-0" />
+                  <BookOpen className="w-4 h-4 text-[#065F46] dark:text-emerald-300 shrink-0" />
                   <span>Step-by-step homework &amp; photo doubt solver</span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <Clock className="w-4 h-4 text-[#D97706] shrink-0" />
+                  <Clock className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B] shrink-0" />
                   <span>Automatic Salah focus pause &amp; prayer logging</span>
                 </div>
               </div>
             </div>
 
-            <div className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-[#065F46] group-hover:translate-x-1 transition-transform">
+            <div className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-[#065F46] dark:text-[#F59E0B] group-hover:translate-x-1 transition-transform">
               Continue as Student
               <ArrowRight className="w-4 h-4" />
             </div>

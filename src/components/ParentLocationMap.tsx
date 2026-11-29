@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   APIProvider,
@@ -7,6 +7,7 @@ import {
   Pin,
   InfoWindow,
   useAdvancedMarkerRef,
+  useMap,
 } from '@vis.gl/react-google-maps';
 import {
   AlertTriangle,
@@ -131,6 +132,27 @@ const SafePlaceMarker: React.FC<{ place: SafePlace }> = ({ place }) => {
       )}
     </>
   );
+};
+
+const MapCameraUpdater: React.FC<{
+  lat: number;
+  lng: number;
+  hasCoords: boolean;
+  updatedAt: string;
+}> = ({ lat, lng, hasCoords, updatedAt }) => {
+  const map = useMap();
+  const prevKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!map || !hasCoords) return;
+    const key = `${lat.toFixed(5)},${lng.toFixed(5)},${updatedAt}`;
+    if (prevKeyRef.current !== null && prevKeyRef.current !== key) {
+      map.panTo({ lat, lng });
+    }
+    prevKeyRef.current = key;
+  }, [map, lat, lng, hasCoords, updatedAt]);
+
+  return null;
 };
 
 export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
@@ -300,7 +322,7 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
                 {copy.callStudent}
               </a>
             ) : (
-              <span className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-stone-100 text-slate-500 text-xs font-medium min-h-[46px]">
+              <span className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-stone-100 dark:bg-[#042F2E] border border-transparent dark:border-[#F59E0B]/20 text-slate-500 dark:text-emerald-200/80 text-xs font-medium min-h-[46px]">
                 <Phone className="w-4 h-4" />
                 Add Student Phone to Call
               </span>
@@ -309,7 +331,7 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
         </div>
 
         {/* Interactive Google Map Container (explicit height per CF2) */}
-        <div className="w-full h-[380px] sm:h-[440px] bg-stone-100 relative">
+        <div className="w-full h-[380px] sm:h-[440px] bg-stone-100 dark:bg-[#042F2E] relative">
           {mapsApiKey ? (
             <APIProvider apiKey={mapsApiKey} libraries={['marker']}>
               <GoogleMap
@@ -326,6 +348,13 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
                 }}
                 className="w-full h-full"
               >
+                <MapCameraUpdater
+                  lat={family.lastLocationLat}
+                  lng={family.lastLocationLng}
+                  hasCoords={hasCoords}
+                  updatedAt={family.lastLocationUpdatedAt}
+                />
+
                 {hasCoords && (
                   <StudentMarkerWithInfo
                     lat={family.lastLocationLat}
@@ -356,12 +385,12 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
               </GoogleMap>
             </APIProvider>
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-600">
-              <MapPin className="w-10 h-10 text-[#065F46] mb-3" />
-              <p className="text-sm font-semibold text-slate-900">
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-600 dark:text-emerald-100">
+              <MapPin className="w-10 h-10 text-[#065F46] dark:text-[#F59E0B] mb-3" />
+              <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Google Maps API Key Pending
               </p>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm">
+              <p className="text-xs text-slate-500 dark:text-emerald-200/80 mt-1 max-w-sm">
                 You can still open turn-by-turn navigation using the Get
                 Directions button above once GPS coordinates are shared.
               </p>
@@ -555,7 +584,7 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
 
               {groundingResult.places.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold text-[#065F46]">
+                  <p className="text-[11px] font-semibold text-[#065F46] dark:text-[#F59E0B]">
                     Verified Google Maps Links:
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -565,9 +594,9 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
                           href={pl.uri}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-[#065F46]"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-[#042F2E] hover:bg-emerald-100 dark:hover:bg-[#065F46] border border-emerald-200 dark:border-[#F59E0B]/30 text-xs font-semibold text-[#065F46] dark:text-[#F8FAFC]"
                         >
-                          <MapPin className="w-3.5 h-3.5" />
+                          <MapPin className="w-3.5 h-3.5 dark:text-[#F59E0B]" />
                           {pl.title}
                           <ExternalLink className="w-3 h-3" />
                         </a>
@@ -577,7 +606,7 @@ export const ParentLocationMap: React.FC<ParentLocationMapProps> = ({
                             href={rev.uri}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[11px] text-slate-500 hover:underline"
+                            className="text-[11px] text-slate-500 dark:text-emerald-200/80 hover:underline"
                           >
                             Reviews
                           </a>

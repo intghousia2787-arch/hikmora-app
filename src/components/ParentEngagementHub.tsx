@@ -21,6 +21,7 @@ import {
   reportBatteryAndArrivalPing,
 } from '../lib/familyService';
 import { formatReadableError, parseApiJson } from '../lib/imageUtils';
+import { getTodayDateKey } from '../lib/prayerUtils';
 import type { ParentCopy } from '../lib/i18n';
 import type {
   EngagementState,
@@ -73,8 +74,10 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   const [speakingEvening, setSpeakingEvening] = useState(false);
   const [eveningTranscript, setEveningTranscript] = useState('');
   const schedRecorderRef = useRef<MediaRecorder | null>(null);
+  const schedStreamRef = useRef<MediaStream | null>(null);
   const schedChunksRef = useRef<Blob[]>([]);
   const autoEveningTriggeredRef = useRef<string>('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 3. Low-Battery & Safe-Arrival Ping State
   const [pingTranscript, setPingTranscript] = useState('');
@@ -91,6 +94,31 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   useEffect(() => {
     const t = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(t);
+  }, []);
+
+  // Cleanup recorder, microphone stream, timers, and speech on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (schedRecorderRef.current && schedRecorderRef.current.state !== 'inactive') {
+        try {
+          schedRecorderRef.current.onstop = null;
+          schedRecorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop errors
+        }
+      }
+      if (schedStreamRef.current) {
+        schedStreamRef.current.getTracks().forEach((t) => t.stop());
+        schedStreamRef.current = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, []);
 
   // Speak via browser window.speechSynthesis in parent's selected language
@@ -182,6 +210,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      schedStreamRef.current = stream;
       const mime = MediaRecorder.isTypeSupported('audio/webm')
         ? 'audio/webm'
         : MediaRecorder.isTypeSupported('audio/mp4')
@@ -196,6 +225,9 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (schedStreamRef.current === stream) {
+          schedStreamRef.current = null;
+        }
         const blob = new Blob(schedChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
@@ -264,7 +296,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   // Automatic evening spoken status check once per evening (>= 18:00 local) if schedules exist
   useEffect(() => {
     const now = new Date();
-    const dayKey = now.toISOString().slice(0, 10);
+    const dayKey = getTodayDateKey();
     if (
       now.getHours() >= 18 &&
       schedules.length > 0 &&
@@ -393,7 +425,8 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
     try {
       await grantBonusPlayPass(family, actorUid, 20, selectedReason);
       setPassSentToast(true);
-      setTimeout(() => setPassSentToast(false), 3500);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setPassSentToast(false), 3500);
     } catch (err) {
       setScheduleError(formatReadableError(err, 'Could not send bonus play pass.'));
     } finally {
@@ -420,16 +453,16 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
         <div
           className={`p-5 rounded-3xl border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
             engagement.pingType === 'low_battery'
-              ? 'bg-amber-50 border-amber-300 text-amber-950'
-              : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-100'
+              : 'bg-emerald-50 dark:bg-[#064E3B] border-emerald-300 dark:border-[#F59E0B]/40 text-emerald-950 dark:text-[#F8FAFC]'
           }`}
         >
           <div className="flex items-start gap-3.5">
             <div
               className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
                 engagement.pingType === 'low_battery'
-                  ? 'bg-amber-200/70 text-[#D97706]'
-                  : 'bg-emerald-200/70 text-[#065F46]'
+                  ? 'bg-amber-200/70 dark:bg-amber-900/60 text-[#D97706] dark:text-[#F59E0B]'
+                  : 'bg-emerald-200/70 dark:bg-[#042F2E] text-[#065F46] dark:text-[#F59E0B]'
               }`}
             >
               {engagement.pingType === 'low_battery' ? (
@@ -455,7 +488,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
               type="button"
               disabled={speakingPing}
               onClick={() => void speakActivePing(engagement)}
-              className="px-4 py-2.5 rounded-xl bg-[#065F46] hover:bg-emerald-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 min-h-[42px]"
+              className="px-4 py-2.5 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 min-h-[42px]"
             >
               <Volume2 className="w-4 h-4" />
               {speakingPing ? 'Speaking...' : `Speak (${copy.nativeLabel})`}
@@ -463,7 +496,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
             <button
               type="button"
               onClick={() => void acknowledgeEngagementPing(family.familyCode)}
-              className="px-3.5 py-2.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-slate-700 text-xs font-semibold min-h-[42px]"
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 hover:bg-stone-50 dark:hover:bg-[#042F2E]/80 text-slate-700 dark:text-[#F8FAFC] text-xs font-semibold min-h-[42px]"
             >
               Dismiss
             </button>
@@ -515,14 +548,14 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
 
           <div className="space-y-3">
             {bonusRemainingSec > 0 && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#065F46]">
-                  <Sparkles className="w-4 h-4 text-[#D97706]" />
+              <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-[#042F2E] border border-emerald-200 dark:border-[#F59E0B]/35 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#065F46] dark:text-[#F8FAFC]">
+                  <Sparkles className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B]" />
                   <span>
                     Active Pass: {engagement?.bonusPassReason || 'Good Deeds'}
                   </span>
                 </div>
-                <span className="font-mono text-sm font-bold text-[#065F46] tabular-nums">
+                <span className="font-mono text-sm font-bold text-[#065F46] dark:text-[#F59E0B] tabular-nums">
                   {formatCountdown(bonusRemainingSec)}
                 </span>
               </div>
@@ -541,7 +574,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
             </button>
 
             {passSentToast && (
-              <p className="text-xs font-semibold text-[#065F46] text-center">
+              <p className="text-xs font-semibold text-[#065F46] dark:text-emerald-300 text-center">
                 MashaAllah! 20-Minute Good Deed Bonus Pass sent live to {studentName}’s screen.
               </p>
             )}
@@ -635,18 +668,18 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
           </form>
 
           {scheduleFeedback && (
-            <p className="text-xs font-semibold text-[#065F46] bg-emerald-50 rounded-xl px-3 py-2">
+            <p className="text-xs font-semibold text-[#065F46] dark:text-emerald-200 bg-emerald-50 dark:bg-[#042F2E] border border-emerald-200/70 dark:border-emerald-700 rounded-xl px-3 py-2">
               {scheduleFeedback}
             </p>
           )}
           {scheduleError && (
-            <p className="text-xs text-red-700 bg-red-50 rounded-xl px-3 py-2">
+            <p className="text-xs text-red-700 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-500/40 rounded-xl px-3 py-2">
               {scheduleError}
             </p>
           )}
           {eveningTranscript && (
-            <p className="text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5">
-              <strong>Evening Voice Update:</strong> &ldquo;{eveningTranscript}&rdquo;
+            <p className="text-xs text-slate-700 dark:text-emerald-100 bg-amber-50/70 dark:bg-[#042F2E] border border-amber-200 dark:border-[#F59E0B]/30 rounded-xl px-3.5 py-2.5">
+              <strong className="dark:text-[#F59E0B]">Evening Voice Update:</strong> &ldquo;{eveningTranscript}&rdquo;
             </p>
           )}
 
@@ -679,8 +712,8 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
                     <span
                       className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg ${
                         item.revisedByStudent
-                          ? 'bg-emerald-100 text-[#065F46]'
-                          : 'bg-amber-100 text-amber-900'
+                          ? 'bg-emerald-100 dark:bg-emerald-900/60 text-[#065F46] dark:text-emerald-200'
+                          : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
                       }`}
                     >
                       {item.revisedByStudent && <CheckCircle2 className="w-3 h-3" />}

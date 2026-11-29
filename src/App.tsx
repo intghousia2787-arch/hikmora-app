@@ -2,23 +2,30 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import {
+  normalizeToolkitForToday,
+  subscribeApprovedVideos,
   subscribeEngagementState,
+  subscribeExamPlans,
   subscribeFamily,
   subscribeFamilyEvents,
   subscribeSafePlaces,
   subscribeSchedules,
   subscribeTeachBackNotes,
+  subscribeToolkitState,
   subscribeTutorMessages,
   subscribeUserProfile,
   updateUserRoleMode,
 } from './lib/familyService';
 import type {
+  ApprovedVideo,
   EngagementState,
+  ExamPlan,
   FamilyDoc,
   FamilyEvent,
   SafePlace,
   ScheduleItem,
   TeachBackNote,
+  ToolkitState,
   TutorMessage,
   UserProfile,
   UserRole,
@@ -29,6 +36,7 @@ import { ParentDashboard } from './components/ParentDashboard';
 import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
 import { StudentDashboard } from './components/StudentDashboard';
 import { OfflineIndicator } from './components/PWAInstallControls';
+import { TutorialProvider } from './components/WelcomeTutorialModal';
 import { ThemeProvider } from './lib/theme';
 
 type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent';
@@ -44,6 +52,9 @@ function HikmoraApp() {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [safePlaces, setSafePlaces] = useState<SafePlace[]>([]);
   const [engagement, setEngagement] = useState<EngagementState | null>(null);
+  const [rawToolkit, setRawToolkit] = useState<ToolkitState | null>(null);
+  const [approvedVideos, setApprovedVideos] = useState<ApprovedVideo[]>([]);
+  const [examPlans, setExamPlans] = useState<ExamPlan[]>([]);
 
   const [screen, setScreen] = useState<AppScreen>('splash');
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
@@ -86,6 +97,9 @@ function HikmoraApp() {
         setSchedules([]);
         setSafePlaces([]);
         setEngagement(null);
+        setRawToolkit(null);
+        setApprovedVideos([]);
+        setExamPlans([]);
       }
     });
     return () => unsub();
@@ -119,6 +133,9 @@ function HikmoraApp() {
       setSchedules([]);
       setSafePlaces([]);
       setEngagement(null);
+      setRawToolkit(null);
+      setApprovedVideos([]);
+      setExamPlans([]);
       return;
     }
     const isParentMember = family.parentUid === authUser.uid;
@@ -156,6 +173,22 @@ function HikmoraApp() {
       family.familyCode,
       setEngagement
     );
+    const unsubToolkit = subscribeToolkitState(
+      family.familyCode,
+      setRawToolkit
+    );
+    const unsubVideos = subscribeApprovedVideos(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setApprovedVideos
+    );
+    const unsubExamPlans = subscribeExamPlans(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setExamPlans
+    );
 
     return () => {
       unsubEvents();
@@ -164,6 +197,9 @@ function HikmoraApp() {
       unsubSchedules();
       unsubPlaces();
       unsubEngagement();
+      unsubToolkit();
+      unsubVideos();
+      unsubExamPlans();
     };
   }, [authReady, authUser, family?.familyCode, family?.parentUid]);
 
@@ -253,6 +289,9 @@ function HikmoraApp() {
           schedules={schedules}
           safePlaces={safePlaces}
           engagement={engagement}
+          toolkit={normalizeToolkitForToday(rawToolkit, family)}
+          approvedVideos={approvedVideos}
+          examPlans={examPlans}
           onVerifiedExit={() => void handleVerifiedStudentExit()}
         />
       ) : (
@@ -264,6 +303,9 @@ function HikmoraApp() {
           schedules={schedules}
           safePlaces={safePlaces}
           engagement={engagement}
+          toolkit={normalizeToolkitForToday(rawToolkit, family)}
+          approvedVideos={approvedVideos}
+          examPlans={examPlans}
           mapsApiKey={mapsApiKey}
           onSwitchToStudentMode={() => void handleSwitchToStudentFromParent()}
           onSignOut={() => void handleSignOut()}
@@ -278,7 +320,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <HikmoraApp />
+        <TutorialProvider>
+          <HikmoraApp />
+        </TutorialProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

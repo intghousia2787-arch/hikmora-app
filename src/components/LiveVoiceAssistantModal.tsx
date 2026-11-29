@@ -216,8 +216,8 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
       aria-label="Live Voice Conversation"
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="max-w-lg w-full bg-white rounded-3xl border border-stone-200 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 bg-[#065F46] text-white flex items-center justify-between gap-3">
+      <div className="max-w-lg w-full bg-white dark:bg-[#064E3B] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/30 shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 bg-[#065F46] dark:bg-[#042F2E] border-b border-transparent dark:border-[#F59E0B]/25 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Radio className="w-5 h-5 text-amber-300" />
             <div>
@@ -249,19 +249,21 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
             <div
               className={`w-24 h-24 rounded-full mx-auto flex items-center justify-center transition-all ${
                 status === 'live'
-                  ? 'bg-emerald-50 ring-8 ring-emerald-200/70 animate-pulse'
-                  : 'bg-stone-100'
+                  ? 'bg-emerald-50 dark:bg-[#042F2E] ring-8 ring-emerald-200/70 dark:ring-[#F59E0B]/40 animate-pulse'
+                  : 'bg-stone-100 dark:bg-[#042F2E]'
               }`}
             >
               <Volume2
                 className={`w-10 h-10 ${
-                  status === 'live' ? 'text-[#065F46]' : 'text-slate-400'
+                  status === 'live'
+                    ? 'text-[#065F46] dark:text-[#F59E0B]'
+                    : 'text-slate-400 dark:text-emerald-200/60'
                 }`}
               />
             </div>
 
             <div>
-              <p className="text-sm font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 {status === 'live'
                   ? muted
                     ? 'Microphone Muted — Listening for replies'
@@ -270,7 +272,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                     ? 'Connecting real-time audio stream...'
                     : 'Tap Start to talk naturally in real time'}
               </p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 dark:text-emerald-200/80 mt-1">
                 {mode === 'parent'
                   ? 'Ask about study routines, exam prep, or Islamic guidance in your preferred language.'
                   : 'Ask your homework doubt aloud — your tutor guides you step-by-step verbally.'}
@@ -279,21 +281,21 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-100 text-xs text-red-700 text-center">
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-100 dark:border-red-500/40 text-xs text-red-700 dark:text-red-200 text-center">
               {errorMsg}
             </div>
           )}
 
           {/* Live Transcripts */}
           {transcripts.length > 0 && (
-            <div className="max-h-44 overflow-y-auto space-y-2 p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs">
+            <div className="max-h-44 overflow-y-auto space-y-2 p-3 rounded-2xl bg-stone-50 dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 text-xs">
               {transcripts.map((t) => (
                 <div
                   key={t.id}
                   className={`p-2.5 rounded-xl ${
                     t.sender === 'user'
-                      ? 'bg-emerald-50 text-[#065F46] font-medium ml-6'
-                      : 'bg-white border border-stone-200 text-slate-800 mr-6'
+                      ? 'bg-emerald-50 dark:bg-[#065F46] text-[#065F46] dark:text-[#F8FAFC] font-medium ml-6'
+                      : 'bg-white dark:bg-[#064E3B] border border-stone-200 dark:border-emerald-700 text-slate-800 dark:text-emerald-100 mr-6'
                   }`}
                 >
                   {t.text}
@@ -309,9 +311,9 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                 type="button"
                 disabled={status === 'connecting'}
                 onClick={() => void startLiveSession()}
-                className="flex-1 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] disabled:opacity-60"
+                className="flex-1 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] disabled:opacity-60"
               >
-                <Mic className="w-5 h-5 text-amber-300" />
+                <Mic className="w-5 h-5 text-amber-300 dark:text-slate-950" />
                 {status === 'connecting' ? 'Connecting...' : 'Start Live Voice Conversation'}
               </button>
             ) : (
@@ -321,8 +323,8 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                   onClick={() => setMuted((m) => !m)}
                   className={`flex-1 py-3.5 px-5 rounded-2xl font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] ${
                     muted
-                      ? 'bg-amber-100 text-amber-950'
-                      : 'bg-stone-100 hover:bg-stone-200 text-slate-800'
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200'
+                      : 'bg-stone-100 dark:bg-[#042F2E] hover:bg-stone-200 dark:hover:bg-[#042F2E]/80 text-slate-800 dark:text-[#F8FAFC] border border-transparent dark:border-[#F59E0B]/25'
                   }`}
                 >
                   {muted ? (
@@ -332,7 +334,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                     </>
                   ) : (
                     <>
-                      <Mic className="w-5 h-5 text-[#065F46]" />
+                      <Mic className="w-5 h-5 text-[#065F46] dark:text-[#F59E0B]" />
                       Mute Mic
                     </>
                   )}

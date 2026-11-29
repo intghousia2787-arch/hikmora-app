@@ -16,8 +16,12 @@ import { generatePairingCode, hashPin } from './crypto';
 import { getTodayDateKey } from './prayerUtils';
 import {
   EMPTY_ENGAGEMENT_STATE,
+  EMPTY_TOOLKIT_STATE,
   FAMILY_CODE_REGEX,
+  type ApprovedVideo,
+  type BarakahChallengeType,
   type EngagementState,
+  type ExamPlan,
   type FamilyDoc,
   type FamilyEvent,
   type PingType,
@@ -28,9 +32,11 @@ import {
   type SupportedLanguage,
   type StudentClassOption,
   type TeachBackNote,
+  type ToolkitState,
   type TutorMessage,
   type UserProfile,
   type UserRole,
+  type VideoCategory,
 } from './types';
 
 function clampString(val: string, maxLen: number): string {
@@ -1489,4 +1495,882 @@ export async function acknowledgeEngagementPing(
     );
   }
 }
+
+// --- 5. Screen-Time Wallet, Module Locks & Family Barakah Streaks (/toolkit/state) ---
+export function normalizeToolkitForToday(
+  raw: ToolkitState | null,
+  family: FamilyDoc
+): ToolkitState {
+  const todayKey = getTodayDateKey();
+  const base: ToolkitState = {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    ...EMPTY_TOOLKIT_STATE,
+    walletDateKey: todayKey,
+  };
+  if (!raw) return base;
+
+  const isSameDay = raw.walletDateKey === todayKey;
+  return {
+    ...base,
+    ...raw,
+    walletDateKey: todayKey,
+    walletBalanceMinutes: isSameDay ? Math.max(0, raw.walletBalanceMinutes || 0) : 0,
+    walletEarnedToday: isSameDay ? Math.max(0, raw.walletEarnedToday || 0) : 0,
+    walletSpentToday: isSameDay ? Math.max(0, raw.walletSpentToday || 0) : 0,
+    dailyQuizCompleted: isSameDay ? Boolean(raw.dailyQuizCompleted) : false,
+    dailyAdhkarCompleted: isSameDay ? Boolean(raw.dailyAdhkarCompleted) : false,
+    manualUnlockOverride: isSameDay ? Boolean(raw.manualUnlockOverride) : false,
+    lockVideoVault: raw.lockVideoVault ?? true,
+    lockRewardGames: raw.lockRewardGames ?? true,
+    lockParentSettings: raw.lockParentSettings ?? true,
+    barakahGoalTitle:
+      raw.barakahGoalTitle || '7 Days of Fajr + 30 Mins Math Revision Together',
+    barakahChallengeType: raw.barakahChallengeType || 'fajr_math',
+    barakahCustomReward: raw.barakahCustomReward ?? 'Friday ice cream outing',
+    barakahDaysCompleted: Array.isArray(raw.barakahDaysCompleted)
+      ? raw.barakahDaysCompleted.slice(-7)
+      : [],
+    barakahBadges: Array.isArray(raw.barakahBadges)
+      ? raw.barakahBadges.slice(0, 10)
+      : [],
+    barakahSadaqahCount: Math.max(0, raw.barakahSadaqahCount || 0),
+  };
+}
+
+export function subscribeToolkitState(
+  familyCode: string,
+  onData: (state: ToolkitState | null) => void
+): Unsubscribe {
+  const path = `families/${familyCode}/toolkit/state`;
+  return onSnapshot(
+    doc(db, 'families', familyCode, 'toolkit', 'state'),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as ToolkitState) : null);
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, path)
+  );
+}
+
+async function getCurrentToolkitOrDefault(
+  family: FamilyDoc
+): Promise<{ exists: boolean; normalized: ToolkitState }> {
+  const ref = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const snap = await getDoc(ref);
+  const raw = snap.exists() ? (snap.data() as ToolkitState) : null;
+  return {
+    exists: snap.exists(),
+    normalized: normalizeToolkitForToday(raw, family),
+  };
+}
+
+function buildToolkitPayload(
+  family: FamilyDoc,
+  state: ToolkitState
+): Omit<ToolkitState, 'updatedAt'> {
+  return {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    walletDateKey: getTodayDateKey(),
+    walletBalanceMinutes: Math.max(0, Math.min(600, Math.round(state.walletBalanceMinutes))),
+    walletEarnedToday: Math.max(0, Math.min(600, Math.round(state.walletEarnedToday))),
+    walletSpentToday: Math.max(0, Math.min(600, Math.round(state.walletSpentToday))),
+    dailyQuizCompleted: Boolean(state.dailyQuizCompleted),
+    dailyAdhkarCompleted: Boolean(state.dailyAdhkarCompleted),
+    manualUnlockOverride: Boolean(state.manualUnlockOverride),
+    lockVideoVault: Boolean(state.lockVideoVault),
+    lockRewardGames: Boolean(state.lockRewardGames),
+    lockParentSettings: Boolean(state.lockParentSettings),
+    barakahGoalTitle:
+      clampString(state.barakahGoalTitle, 120) ||
+      '7 Days of Fajr + 30 Mins Math Revision Together',
+    barakahChallengeType: state.barakahChallengeType || 'fajr_math',
+    barakahCustomReward: clampString(state.barakahCustomReward || '', 120),
+    barakahDaysCompleted: (state.barakahDaysCompleted || [])
+      .filter((d) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d))
+      .slice(-7),
+    barakahBadges: clampStringArray(state.barakahBadges || [], 10, 40),
+    barakahSadaqahCount: Math.max(0, Math.min(500, Math.round(state.barakahSadaqahCount))),
+  };
+}
+
+export async function creditWalletMinutes(
+  family: FamilyDoc,
+  actorUid: string,
+  source: 'quiz' | 'adhkar' | 'exam_quiz' | 'parent',
+  minutes: number,
+  label: string
+): Promise<void> {
+  const safeAdd = Math.max(1, Math.min(180, Math.round(minutes)));
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+
+  next.walletBalanceMinutes = Math.min(600, next.walletBalanceMinutes + safeAdd);
+  next.walletEarnedToday = Math.min(600, next.walletEarnedToday + safeAdd);
+  if (source === 'quiz') next.dailyQuizCompleted = true;
+  if (source === 'adhkar') next.dailyAdhkarCompleted = true;
+
+  const isParentActor = actorUid === family.parentUid;
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    if (isParentActor) {
+      batch.update(toolkitRef, {
+        ...next,
+        updatedAt: nowTs,
+      });
+    } else {
+      batch.update(toolkitRef, {
+        walletDateKey: next.walletDateKey,
+        walletBalanceMinutes: next.walletBalanceMinutes,
+        walletEarnedToday: next.walletEarnedToday,
+        walletSpentToday: next.walletSpentToday,
+        dailyQuizCompleted: next.dailyQuizCompleted,
+        dailyAdhkarCompleted: next.dailyAdhkarCompleted,
+        updatedAt: nowTs,
+      });
+    }
+  } else {
+    batch.set(toolkitRef, {
+      ...next,
+      ...(isParentActor
+        ? {}
+        : {
+            manualUnlockOverride: false,
+            lockVideoVault: true,
+            lockRewardGames: true,
+            lockParentSettings: true,
+          }),
+      updatedAt: nowTs,
+    });
+  }
+
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'wallet_credited',
+    title: clampString(`+${safeAdd}m Screen-Time Reward Earned`, 120),
+    detail: clampString(`${label} (${next.walletBalanceMinutes} min in Reward Bank).`, 300),
+    prayerName: '',
+    minutesAdded: Math.min(240, safeAdd),
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function spendWalletMinutes(
+  family: FamilyDoc,
+  actorUid: string,
+  minutesToSpend = 1,
+  activityLabel = 'Safe Video Vault'
+): Promise<number> {
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+  if (next.walletBalanceMinutes <= 0) return 0;
+
+  const actualSpent = Math.min(next.walletBalanceMinutes, Math.max(1, Math.round(minutesToSpend)));
+  next.walletBalanceMinutes = Math.max(0, next.walletBalanceMinutes - actualSpent);
+  next.walletSpentToday = Math.min(600, next.walletSpentToday + actualSpent);
+
+  const isParentActor = actorUid === family.parentUid;
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    if (isParentActor) {
+      batch.update(toolkitRef, {
+        ...next,
+        updatedAt: nowTs,
+      });
+    } else {
+      batch.update(toolkitRef, {
+        walletDateKey: next.walletDateKey,
+        walletBalanceMinutes: next.walletBalanceMinutes,
+        walletEarnedToday: next.walletEarnedToday,
+        walletSpentToday: next.walletSpentToday,
+        dailyQuizCompleted: next.dailyQuizCompleted,
+        dailyAdhkarCompleted: next.dailyAdhkarCompleted,
+        updatedAt: nowTs,
+      });
+    }
+  } else {
+    batch.set(toolkitRef, {
+      ...next,
+      ...(isParentActor
+        ? {}
+        : {
+            manualUnlockOverride: false,
+            lockVideoVault: true,
+            lockRewardGames: true,
+            lockParentSettings: true,
+          }),
+      updatedAt: nowTs,
+    });
+  }
+
+  if (actualSpent >= 5 || next.walletBalanceMinutes === 0) {
+    const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+    batch.set(eventRef, {
+      parentUid: family.parentUid,
+      studentUid: family.studentUid,
+      actorUid,
+      type: 'wallet_spent',
+      title: clampString(`Used ${actualSpent}m on ${activityLabel}`, 120),
+      detail: clampString(`Remaining Reward Bank balance: ${next.walletBalanceMinutes} min.`, 300),
+      prayerName: '',
+      minutesAdded: 0,
+      lat: family.lastLocationLat || 0,
+      lng: family.lastLocationLng || 0,
+      createdAt: nowTs,
+    });
+  }
+
+  try {
+    await batch.commit();
+    return next.walletBalanceMinutes;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function resetWalletByParent(
+  family: FamilyDoc,
+  actorUid: string
+): Promise<void> {
+  if (actorUid !== family.parentUid) return;
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+  next.walletBalanceMinutes = 0;
+
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    batch.update(toolkitRef, {
+      walletDateKey: next.walletDateKey,
+      walletBalanceMinutes: 0,
+      updatedAt: nowTs,
+    });
+  } else {
+    batch.set(toolkitRef, { ...next, updatedAt: nowTs });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function updateLockSettings(
+  family: FamilyDoc,
+  updates: Partial<{
+    lockVideoVault: boolean;
+    lockRewardGames: boolean;
+    lockParentSettings: boolean;
+    manualUnlockOverride: boolean;
+  }>
+): Promise<void> {
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+  if (typeof updates.lockVideoVault === 'boolean') {
+    next.lockVideoVault = updates.lockVideoVault;
+  }
+  if (typeof updates.lockRewardGames === 'boolean') {
+    next.lockRewardGames = updates.lockRewardGames;
+  }
+  if (typeof updates.lockParentSettings === 'boolean') {
+    next.lockParentSettings = updates.lockParentSettings;
+  }
+  if (typeof updates.manualUnlockOverride === 'boolean') {
+    next.manualUnlockOverride = updates.manualUnlockOverride;
+  }
+
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    batch.update(toolkitRef, {
+      walletDateKey: next.walletDateKey,
+      lockVideoVault: next.lockVideoVault,
+      lockRewardGames: next.lockRewardGames,
+      lockParentSettings: next.lockParentSettings,
+      manualUnlockOverride: next.manualUnlockOverride,
+      updatedAt: nowTs,
+    });
+  } else {
+    batch.set(toolkitRef, { ...next, updatedAt: nowTs });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function updateBarakahConfig(
+  family: FamilyDoc,
+  updates: {
+    barakahGoalTitle: string;
+    barakahChallengeType: BarakahChallengeType;
+    barakahCustomReward: string;
+  }
+): Promise<void> {
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+  next.barakahGoalTitle =
+    clampString(updates.barakahGoalTitle, 120) ||
+    '7 Days of Fajr + 30 Mins Math Revision Together';
+  next.barakahChallengeType = updates.barakahChallengeType;
+  next.barakahCustomReward = clampString(updates.barakahCustomReward, 120);
+
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    batch.update(toolkitRef, {
+      barakahGoalTitle: next.barakahGoalTitle,
+      barakahChallengeType: next.barakahChallengeType,
+      barakahCustomReward: next.barakahCustomReward,
+      updatedAt: nowTs,
+    });
+  } else {
+    batch.set(toolkitRef, { ...next, updatedAt: nowTs });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function toggleBarakahToday(
+  family: FamilyDoc,
+  actorUid: string
+): Promise<void> {
+  const todayKey = getTodayDateKey();
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+
+  const alreadyChecked = next.barakahDaysCompleted.includes(todayKey);
+  const updatedDays = alreadyChecked
+    ? next.barakahDaysCompleted.filter((d) => d !== todayKey)
+    : [...next.barakahDaysCompleted, todayKey].slice(-7);
+
+  const badges = new Set(next.barakahBadges);
+  let unlockedNewBadge = '';
+  if (updatedDays.length >= 1 && !badges.has('First Barakah Step')) {
+    badges.add('First Barakah Step');
+    unlockedNewBadge = 'First Barakah Step';
+  }
+  if (updatedDays.length >= 3 && !badges.has('3-Day Istiqamah Star')) {
+    badges.add('3-Day Istiqamah Star');
+    unlockedNewBadge = '3-Day Istiqamah Star';
+  }
+  if (updatedDays.length >= 5 && !badges.has('5-Day Noor Crescent')) {
+    badges.add('5-Day Noor Crescent');
+    unlockedNewBadge = '5-Day Noor Crescent';
+  }
+  if (updatedDays.length >= 7 && !badges.has('7-Day Family Khilafah Crown')) {
+    badges.add('7-Day Family Khilafah Crown');
+    unlockedNewBadge = '7-Day Family Khilafah Crown';
+  }
+
+  const nextBadges = Array.from(badges).slice(0, 10);
+  const isParentActor = actorUid === family.parentUid;
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    batch.update(toolkitRef, {
+      barakahDaysCompleted: updatedDays,
+      barakahBadges: nextBadges,
+      updatedAt: nowTs,
+    });
+  } else {
+    batch.set(toolkitRef, {
+      ...next,
+      barakahDaysCompleted: updatedDays,
+      barakahBadges: nextBadges,
+      ...(isParentActor
+        ? {}
+        : {
+            manualUnlockOverride: false,
+            lockVideoVault: true,
+            lockRewardGames: true,
+            lockParentSettings: true,
+          }),
+      updatedAt: nowTs,
+    });
+  }
+
+  if (!alreadyChecked) {
+    const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+    batch.set(eventRef, {
+      parentUid: family.parentUid,
+      studentUid: family.studentUid,
+      actorUid,
+      type: 'barakah_milestone',
+      title: unlockedNewBadge
+        ? `Barakah Badge Unlocked: ${unlockedNewBadge}`
+        : `Family Barakah Day Checked (${updatedDays.length}/7)`,
+      detail: clampString(
+        `Goal: ${next.barakahGoalTitle}${next.barakahCustomReward ? ` · Family Reward: ${next.barakahCustomReward}` : ''}`,
+        300
+      ),
+      prayerName: '',
+      minutesAdded: 0,
+      lat: family.lastLocationLat || 0,
+      lng: family.lastLocationLng || 0,
+      createdAt: nowTs,
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+export async function incrementBarakahSadaqah(
+  family: FamilyDoc,
+  actorUid: string
+): Promise<void> {
+  const current = await getCurrentToolkitOrDefault(family);
+  const next = buildToolkitPayload(family, current.normalized);
+  const nextCount = Math.min(500, next.barakahSadaqahCount + 1);
+  const badges = new Set(next.barakahBadges);
+  if (nextCount >= 3 && !badges.has('Sadaqah & Kindness Jar')) {
+    badges.add('Sadaqah & Kindness Jar');
+  }
+  const nextBadges = Array.from(badges).slice(0, 10);
+
+  const isParentActor = actorUid === family.parentUid;
+  const toolkitRef = doc(db, 'families', family.familyCode, 'toolkit', 'state');
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  if (current.exists) {
+    batch.update(toolkitRef, {
+      barakahSadaqahCount: nextCount,
+      barakahBadges: nextBadges,
+      updatedAt: nowTs,
+    });
+  } else {
+    batch.set(toolkitRef, {
+      ...next,
+      barakahSadaqahCount: nextCount,
+      barakahBadges: nextBadges,
+      ...(isParentActor
+        ? {}
+        : {
+            manualUnlockOverride: false,
+            lockVideoVault: true,
+            lockRewardGames: true,
+            lockParentSettings: true,
+          }),
+      updatedAt: nowTs,
+    });
+  }
+
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'barakah_milestone',
+    title: `Kindness & Sadaqah Jar #${nextCount}`,
+    detail: clampString(
+      `${family.studentName || 'Family'} added a good deed or charity token to the Family Kindness Jar.`,
+      300
+    ),
+    prayerName: '',
+    minutesAdded: 0,
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/toolkit/state`
+    );
+  }
+}
+
+// --- 6. Safe Video Vault (/approvedVideos) ---
+export function subscribeApprovedVideos(
+  familyCode: string,
+  authUid: string,
+  isParentMember: boolean,
+  onData: (videos: ApprovedVideo[]) => void
+): Unsubscribe {
+  const path = `families/${familyCode}/approvedVideos`;
+  const field = isParentMember ? 'parentUid' : 'studentUid';
+  const q = query(
+    collection(db, 'families', familyCode, 'approvedVideos'),
+    where(field, '==', authUid),
+    limit(25)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ApprovedVideo[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ApprovedVideo, 'id'>),
+        }))
+        .sort(
+          (a, b) =>
+            (b.createdAt?.toMillis?.() ?? Date.now()) -
+            (a.createdAt?.toMillis?.() ?? Date.now())
+        );
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function addApprovedVideo(
+  family: FamilyDoc,
+  actorUid: string,
+  params: {
+    youtubeId: string;
+    title: string;
+    category: VideoCategory;
+    durationLabel?: string;
+  }
+): Promise<void> {
+  const batch = writeBatch(db);
+  const ref = doc(collection(db, 'families', family.familyCode, 'approvedVideos'));
+  batch.set(ref, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    youtubeId: clampString(params.youtubeId, 11),
+    title: clampString(params.title, 120) || 'Parent-Approved Video',
+    category: params.category,
+    durationLabel: clampString(params.durationLabel || 'Educational', 24),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `families/${family.familyCode}/approvedVideos`
+    );
+  }
+}
+
+export async function deleteApprovedVideo(
+  familyCode: string,
+  videoId: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'families', familyCode, 'approvedVideos', videoId));
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.DELETE,
+      `families/${familyCode}/approvedVideos/${videoId}`
+    );
+  }
+}
+
+// --- 7. Guided Focus Timer Events ---
+export async function logTabSwitchDistraction(
+  family: FamilyDoc,
+  actorUid: string,
+  sessionMinutes: number,
+  subject: string
+): Promise<void> {
+  const nowLabel = new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const batch = writeBatch(db);
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'focus_distraction_alert',
+    title: clampString(`Tab-Switch Distraction Alert (${nowLabel})`, 120),
+    detail: clampString(
+      `${family.studentName || 'Student'} left or minimized the study tab during a ${sessionMinutes}-min ${subject} Focus session.`,
+      300
+    ),
+    prayerName: '',
+    minutesAdded: 0,
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `families/${family.familyCode}/events`
+    );
+  }
+}
+
+export async function logFocusSessionCompleted(
+  family: FamilyDoc,
+  actorUid: string,
+  sessionMinutes: number,
+  subject: string
+): Promise<void> {
+  const delta = Math.max(1, Math.min(240, Math.round(sessionMinutes)));
+  const todayKey = getTodayDateKey();
+  const isNewDay = family.todayDateKey !== todayKey;
+  const nextStudy = Math.min(1440, (isNewDay ? 0 : family.studyMinutesToday) + delta);
+  const nextPrayers = isNewDay ? 0 : family.prayersCompletedToday;
+  const nextNames = isNewDay ? [] : family.prayersLoggedNames || [];
+
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  batch.update(doc(db, 'families', family.familyCode), {
+    todayDateKey: todayKey,
+    studyMinutesToday: nextStudy,
+    prayersCompletedToday: nextPrayers,
+    prayersLoggedNames: nextNames,
+    updatedAt: nowTs,
+  });
+
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'focus_session_completed',
+    title: clampString(`Completed ${delta}-Min Guided Focus Session`, 120),
+    detail: clampString(
+      `${family.studentName || 'Student'} stayed focused on ${subject} without distractions.`,
+      300
+    ),
+    prayerName: '',
+    minutesAdded: delta,
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}`
+    );
+  }
+}
+
+// --- 8. Exam Countdown & Photo Syllabus Plans (/examPlans) ---
+export function subscribeExamPlans(
+  familyCode: string,
+  authUid: string,
+  isParentMember: boolean,
+  onData: (plans: ExamPlan[]) => void
+): Unsubscribe {
+  const path = `families/${familyCode}/examPlans`;
+  const field = isParentMember ? 'parentUid' : 'studentUid';
+  const q = query(
+    collection(db, 'families', familyCode, 'examPlans'),
+    where(field, '==', authUid),
+    limit(15)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ExamPlan[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExamPlan, 'id'>),
+        }))
+        .sort((a, b) => a.examDateKey.localeCompare(b.examDateKey));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function saveExamPlan(
+  family: FamilyDoc,
+  actorUid: string,
+  params: {
+    subject: string;
+    examTitle: string;
+    examDateKey: string;
+    topics: string[];
+    revisionDays: string[];
+  }
+): Promise<string> {
+  const subject = clampString(params.subject, 80) || 'General';
+  const examTitle = clampString(params.examTitle, 140) || `${subject} Exam`;
+  const examDateKey = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(params.examDateKey)
+    ? params.examDateKey
+    : getTodayDateKey();
+  const topics = clampStringArray(params.topics, 10, 120);
+  const revisionDays = clampStringArray(params.revisionDays, 7, 260);
+
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+  const planRef = doc(collection(db, 'families', family.familyCode, 'examPlans'));
+
+  batch.set(planRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    subject,
+    examTitle,
+    examDateKey,
+    topics: topics.length > 0 ? topics : [examTitle],
+    revisionDays:
+      revisionDays.length > 0 ? revisionDays : [`Day 1: Review ${examTitle}`],
+    quizScore: -1,
+    quizPassed: false,
+    walletCredited: false,
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'exam_plan_added',
+    title: clampString(`Exam Plan Created · ${subject}`, 120),
+    detail: clampString(`${examTitle} on ${examDateKey} (${topics.length} topics extracted).`, 300),
+    prayerName: '',
+    minutesAdded: 0,
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+    return planRef.id;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `families/${family.familyCode}/examPlans`
+    );
+  }
+}
+
+export async function recordExamQuizResult(
+  family: FamilyDoc,
+  actorUid: string,
+  plan: ExamPlan,
+  scorePercent: number,
+  rewardMinutes = 30
+): Promise<boolean> {
+  const safeScore = Math.max(0, Math.min(100, Math.round(scorePercent)));
+  const passed = safeScore >= 70;
+  const shouldCreditWallet = passed && !plan.walletCredited;
+
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+  batch.update(doc(db, 'families', family.familyCode, 'examPlans', plan.id), {
+    quizScore: safeScore,
+    quizPassed: passed || plan.quizPassed,
+    walletCredited: plan.walletCredited || shouldCreditWallet,
+    updatedAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+    if (shouldCreditWallet) {
+      await creditWalletMinutes(
+        family,
+        actorUid,
+        'exam_quiz',
+        rewardMinutes,
+        `Passed ${plan.subject} Exam Practice Quiz (${safeScore}%)`
+      );
+    }
+    return shouldCreditWallet;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `families/${family.familyCode}/examPlans/${plan.id}`
+    );
+  }
+}
+
+export async function deleteExamPlan(
+  familyCode: string,
+  planId: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'families', familyCode, 'examPlans', planId));
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.DELETE,
+      `families/${familyCode}/examPlans/${planId}`
+    );
+  }
+}
+
 

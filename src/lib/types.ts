@@ -96,7 +96,13 @@ export type FamilyEventType =
   | 'schedule_revised'
   | 'low_battery_alert'
   | 'safe_arrival'
-  | 'bonus_pass_granted';
+  | 'bonus_pass_granted'
+  | 'focus_distraction_alert'
+  | 'focus_session_completed'
+  | 'wallet_credited'
+  | 'wallet_spent'
+  | 'barakah_milestone'
+  | 'exam_plan_added';
 
 export interface FamilyEvent {
   id: string;
@@ -231,3 +237,82 @@ export interface QuizQuestion {
   concept: string;
   explanation: string;
 }
+
+export type BarakahChallengeType =
+  | 'fajr_math'
+  | 'sadaqah_jar'
+  | 'quran_family'
+  | 'custom';
+
+export type VideoCategory = 'STEM' | 'Islamic Story' | 'Parent Approved';
+
+export interface ToolkitState {
+  parentUid: string;
+  studentUid: string;
+  walletDateKey: string;
+  walletBalanceMinutes: number;
+  walletEarnedToday: number;
+  walletSpentToday: number;
+  dailyQuizCompleted: boolean;
+  dailyAdhkarCompleted: boolean;
+  manualUnlockOverride: boolean;
+  lockVideoVault: boolean;
+  lockRewardGames: boolean;
+  lockParentSettings: boolean;
+  barakahGoalTitle: string;
+  barakahChallengeType: BarakahChallengeType;
+  barakahCustomReward: string;
+  barakahDaysCompleted: string[];
+  barakahBadges: string[];
+  barakahSadaqahCount: number;
+  updatedAt?: Timestamp;
+}
+
+export const EMPTY_TOOLKIT_STATE: Omit<ToolkitState, 'parentUid' | 'studentUid'> = {
+  walletDateKey: '',
+  walletBalanceMinutes: 0,
+  walletEarnedToday: 0,
+  walletSpentToday: 0,
+  dailyQuizCompleted: false,
+  dailyAdhkarCompleted: false,
+  manualUnlockOverride: false,
+  lockVideoVault: true,
+  lockRewardGames: true,
+  lockParentSettings: true,
+  barakahGoalTitle: '7 Days of Fajr + 30 Mins Math Revision Together',
+  barakahChallengeType: 'fajr_math',
+  barakahCustomReward: 'Friday ice cream outing',
+  barakahDaysCompleted: [],
+  barakahBadges: [],
+  barakahSadaqahCount: 0,
+};
+
+export interface ApprovedVideo {
+  id: string;
+  parentUid: string;
+  studentUid: string;
+  actorUid: string;
+  youtubeId: string;
+  title: string;
+  category: VideoCategory;
+  durationLabel: string;
+  createdAt?: Timestamp;
+}
+
+export interface ExamPlan {
+  id: string;
+  parentUid: string;
+  studentUid: string;
+  actorUid: string;
+  subject: string;
+  examTitle: string;
+  examDateKey: string;
+  topics: string[];
+  revisionDays: string[];
+  quizScore: number;
+  quizPassed: boolean;
+  walletCredited: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+

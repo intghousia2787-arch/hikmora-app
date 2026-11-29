@@ -30,6 +30,7 @@ import {
 } from '../lib/types';
 import { ThemeToggleButton } from '../lib/theme';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
+import { AppGuideButton } from './WelcomeTutorialModal';
 
 interface AuthOnboardingProps {
   selectedRole: UserRole;
@@ -294,6 +295,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                 Wisdom for Excellence
               </span>
             </div>
+            <AppGuideButton compactOnMobile />
             <ThemeToggleButton />
           </div>
         </div>
@@ -311,7 +313,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               ? 'Set up your Parent Hub'
               : 'Link to your Parent Hub'}
           </h1>
-          <p className="text-sm text-slate-600 mt-1.5 mb-6">
+          <p className="text-sm text-slate-600 dark:text-emerald-100/85 mt-1.5 mb-6">
             {selectedRole === 'parent'
               ? 'Sign in, choose your spoken summary language, and set a 4-digit security PIN.'
               : 'Sign in and enter your Parent’s 6-character Pairing Code (e.g., HIK-492).'}
@@ -320,7 +322,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           {error && (
             <div
               role="alert"
-              className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-800"
+              className="mb-5 p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-500/40 text-sm text-red-800 dark:text-red-200"
             >
               {error}
             </div>
@@ -329,11 +331,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           {/* Step 1: Verified Sign-In */}
           {!authUser ? (
             <div className="space-y-5">
-              <div className="p-5 rounded-2xl bg-stone-50 border border-stone-200/80 space-y-3">
-                <p className="text-sm font-semibold text-slate-900">
+              <div className="p-5 rounded-2xl bg-stone-50 dark:bg-[#042F2E]/80 border border-stone-200/80 dark:border-[#F59E0B]/25 space-y-3">
+                <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Step 1 · Verify your Email Account
                 </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-emerald-100/80 leading-relaxed">
                   Hikmora uses verified Google Sign-In to protect family data,
                   real-time sync, and Parent PIN security. You can also add your
                   phone number in the next step.
@@ -342,7 +344,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   type="button"
                   disabled={signingIn}
                   onClick={() => void handleGoogleSignIn()}
-                  className="w-full py-3.5 px-5 rounded-xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors min-h-[48px] disabled:opacity-60"
+                  className="w-full py-3.5 px-5 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors min-h-[48px] disabled:opacity-60"
                 >
                   <Mail className="w-4 h-4" />
                   {signingIn
@@ -355,12 +357,12 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             <div className="space-y-6">
               {/* Already linked quick resume banner */}
               {profile?.familyCode && family && (
-                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-[#042F2E] border border-emerald-200 dark:border-[#F59E0B]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-medium text-[#065F46]">
+                    <p className="text-xs font-medium text-[#065F46] dark:text-[#F59E0B]">
                       Linked Family Found · {profile.familyCode}
                     </p>
-                    <p className="text-sm font-semibold text-slate-900">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                       {family.parentName}
                       {family.studentName ? ` & ${family.studentName}` : ''}
                     </p>
@@ -369,7 +371,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleContinueExisting()}
-                    className="px-4 py-2.5 rounded-xl bg-[#065F46] text-white text-xs font-semibold hover:bg-emerald-900 transition-colors whitespace-nowrap min-h-[44px]"
+                    className="px-4 py-2.5 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950 text-xs font-semibold hover:bg-emerald-900 dark:hover:bg-amber-400 transition-colors whitespace-nowrap min-h-[44px]"
                   >
                     Open {selectedRole === 'parent' ? 'Parent' : 'Student'} Mode
                   </button>
@@ -377,12 +379,12 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               )}
 
               {/* Signed-in account summary */}
-              <div className="flex items-center justify-between text-xs text-slate-500 pb-3 border-b border-stone-100">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-emerald-200/80 pb-3 border-b border-stone-100 dark:border-emerald-800">
                 <span>Signed in as {authUser.email}</span>
                 <button
                   type="button"
                   onClick={() => void auth.signOut()}
-                  className="text-slate-600 hover:text-slate-900 underline"
+                  className="text-slate-600 dark:text-[#F59E0B] hover:text-slate-900 dark:hover:text-amber-300 underline"
                 >
                   Switch account
                 </button>
@@ -391,11 +393,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               {selectedRole === 'parent' ? (
                 <form onSubmit={handleParentSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                       Parent Full Name
                     </label>
                     <div className="relative">
-                      <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <UserIcon className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         required
@@ -403,48 +405,48 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         value={parentName}
                         onChange={(e) => setParentName(e.target.value)}
                         placeholder="e.g., Amina Begum"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         Email Address
                       </label>
                       <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Mail className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="email"
                           maxLength={120}
                           value={contactEmail}
                           onChange={(e) => setContactEmail(e.target.value)}
                           placeholder="parent@email.com"
-                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         Phone Number
                       </label>
                       <div className="relative">
-                        <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Phone className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="tel"
                           maxLength={24}
                           value={contactPhone}
                           onChange={(e) => setContactPhone(e.target.value)}
                           placeholder="+91 98765 43210"
-                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                       Preferred Voice Summary Language
                     </label>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -457,8 +459,8 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                             onClick={() => setPreferredLanguage(lang.code)}
                             className={`py-2.5 px-3 rounded-xl text-sm font-medium border transition-colors min-h-[44px] ${
                               active
-                                ? 'bg-[#065F46] text-white border-[#065F46]'
-                                : 'bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100'
+                                ? 'bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950 border-[#065F46] dark:border-[#F59E0B]'
+                                : 'bg-stone-50 dark:bg-[#042F2E] text-slate-700 dark:text-emerald-100 border-stone-200 dark:border-[#F59E0B]/25 hover:bg-stone-100 dark:hover:bg-[#042F2E]/80'
                             }`}
                           >
                             {lang.label}
@@ -470,11 +472,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         Set 4-Digit Security PIN
                       </label>
                       <div className="relative">
-                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <KeyRound className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="password"
                           inputMode="numeric"
@@ -486,16 +488,16 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                             setPin(e.target.value.replace(/\D/g, '').slice(0, 4))
                           }
                           placeholder="••••"
-                          className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 bg-white text-sm font-mono tracking-[0.3em] text-slate-900 focus:outline-none focus:border-[#065F46]"
+                          className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm font-mono tracking-[0.3em] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         Confirm 4-Digit PIN
                       </label>
                       <div className="relative">
-                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <KeyRound className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="password"
                           inputMode="numeric"
@@ -509,7 +511,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                             )
                           }
                           placeholder="••••"
-                          className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 bg-white text-sm font-mono tracking-[0.3em] text-slate-900 focus:outline-none focus:border-[#065F46]"
+                          className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm font-mono tracking-[0.3em] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
@@ -518,7 +520,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full mt-2 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm transition-colors min-h-[48px] disabled:opacity-60"
+                    className="w-full mt-2 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm transition-colors min-h-[48px] disabled:opacity-60"
                   >
                     {submitting
                       ? 'Creating Family & Generating Code...'
@@ -528,11 +530,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               ) : (
                 <form onSubmit={handleStudentSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                       Parent’s 6-Character Pairing Code
                     </label>
                     <div className="relative">
-                      <Link2 className="w-4 h-4 text-[#D97706] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Link2 className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         required
@@ -542,17 +544,17 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                           setPairingCodeInput(e.target.value.toUpperCase())
                         }
                         placeholder="HIK-492"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-amber-200 bg-amber-50/40 text-base font-mono font-semibold tracking-widest text-slate-900 focus:outline-none focus:border-[#D97706]"
+                        className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-amber-200 dark:border-[#F59E0B]/40 bg-amber-50/40 dark:bg-[#042F2E] text-base font-mono font-semibold tracking-widest text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#D97706] dark:focus:border-[#F59E0B]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                       Student Name
                     </label>
                     <div className="relative">
-                      <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <UserIcon className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         required
@@ -560,14 +562,14 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         value={studentName}
                         onChange={(e) => setStudentName(e.target.value)}
                         placeholder="e.g., Yusuf Ahmed"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         Class (6–12)
                       </label>
                       <select
@@ -577,7 +579,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                             e.target.value as Exclude<StudentClassOption, ''>
                           )
                         }
-                        className="w-full px-3.5 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                        className="w-full px-3.5 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                       >
                         {STUDENT_CLASSES.map((cls) => (
                           <option key={cls} value={cls}>
@@ -587,11 +589,11 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                         City (for live Prayer Times)
                       </label>
                       <div className="relative">
-                        <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <MapPin className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           required
@@ -599,25 +601,25 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                           value={studentCity}
                           onChange={(e) => setStudentCity(e.target.value)}
                           placeholder="e.g., Hyderabad"
-                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                          className="w-full pl-10 pr-3 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1.5">
                       Student Phone Number (Optional — for Parent quick-call)
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Phone className="w-4 h-4 text-slate-400 dark:text-emerald-300/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="tel"
                         maxLength={24}
                         value={studentPhone}
                         onChange={(e) => setStudentPhone(e.target.value)}
                         placeholder="+91 98765 00000"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#065F46]"
+                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
                       />
                     </div>
                   </div>
@@ -625,7 +627,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full mt-2 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm transition-colors min-h-[48px] disabled:opacity-60"
+                    className="w-full mt-2 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm transition-colors min-h-[48px] disabled:opacity-60"
                   >
                     {submitting
                       ? 'Linking to Parent Hub...'

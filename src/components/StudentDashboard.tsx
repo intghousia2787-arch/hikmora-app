@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import {
   addStudyMinutes,
+  creditWalletMinutes,
   haversineDistanceMeters,
   logPrayerCompleted,
   manualUnlockHomework,
@@ -40,6 +41,7 @@ import {
   saveTutorExchange,
   shareCheckInLocation,
   triggerSosEmergency,
+  updateLockSettings,
 } from '../lib/familyService';
 import {
   formatReadableError,
@@ -52,24 +54,35 @@ import {
   getTodayDateKey,
 } from '../lib/prayerUtils';
 import type {
+  ApprovedVideo,
   EngagementState,
+  ExamPlan,
   FamilyDoc,
   PrayerTimingsData,
   SafePlace,
   ScheduleItem,
   TeachBackNote,
+  ToolkitState,
   TutorMessage,
 } from '../lib/types';
 import { AppLockOverlay } from './AppLockOverlay';
+import { BrainTrainingGames } from './BrainTrainingGames';
+import { ExamPlannerSection } from './ExamPlannerSection';
+import { FamilyBarakahBoard } from './FamilyBarakahBoard';
+import { GuidedFocusTimer } from './GuidedFocusTimer';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
 import { HomeworkQuizModal } from './HomeworkQuizModal';
 import { IslamicLibraryView } from './IslamicLibraryView';
 import { LiveVoiceAssistantModal } from './LiveVoiceAssistantModal';
 import { PinPadModal } from './PinPadModal';
+import { PracticeQuizModal } from './PracticeQuizModal';
 import { PrayerTimesWidget } from './PrayerTimesWidget';
+import { SafeVideoVaultView } from './SafeVideoVaultView';
 import { SalahPauseOverlay } from './SalahPauseOverlay';
+import { ScreenTimeWalletCard } from './ScreenTimeWalletCard';
 import { SosEmergencyOverlay } from './SosEmergencyOverlay';
 import { TeachBackRecorder } from './TeachBackRecorder';
+import { AppGuideButton } from './WelcomeTutorialModal';
 import { ThemeToggleButton } from '../lib/theme';
 
 interface BatteryManagerLike extends EventTarget {
@@ -89,6 +102,9 @@ interface StudentDashboardProps {
   schedules: ScheduleItem[];
   safePlaces: SafePlace[];
   engagement: EngagementState | null;
+  toolkit: ToolkitState;
+  approvedVideos: ApprovedVideo[];
+  examPlans: ExamPlan[];
   onVerifiedExit: () => void;
 }
 
@@ -109,6 +125,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   schedules,
   safePlaces,
   engagement,
+  toolkit,
+  approvedVideos,
+  examPlans,
   onVerifiedExit,
 }) => {
   const studentName = family.studentName || 'Student';
@@ -123,7 +142,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [prayerError, setPrayerError] = useState('');
   const [nowTick, setNowTick] = useState(() => new Date());
 
-  const [activeView, setActiveView] = useState<'hub' | 'library'>('hub');
+  const [activeView, setActiveView] = useState<
+    'hub' | 'videos' | 'focus' | 'exams' | 'library'
+  >('hub');
   const [autoSalahPause, setAutoSalahPause] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('hikmora_auto_salah_pause');
@@ -140,11 +161,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [dismissedAutoWindow, setDismissedAutoWindow] = useState<string>('');
   const [showExitPinModal, setShowExitPinModal] = useState(false);
   const [showManualUnlockPin, setShowManualUnlockPin] = useState(false);
+  const [showModuleOverridePin, setShowModuleOverridePin] = useState(false);
+  const [showDailyPracticeQuiz, setShowDailyPracticeQuiz] = useState(false);
   const [showQuizModal, setShowQuizModal] = useState(false);
   const [showLiveVoice, setShowLiveVoice] = useState(false);
   const [blockedAppAttempt, setBlockedAppAttempt] = useState<string | null>(
     null
   );
+
+  const overrideStorageKey = `hikmora_pin_override_${family.familyCode}_${getTodayDateKey()}`;
+  const [localPinOverride, setLocalPinOverride] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(overrideStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      setLocalPinOverride(sessionStorage.getItem(overrideStorageKey) === '1');
+    } catch {
+      setLocalPinOverride(false);
+    }
+  }, [overrideStorageKey]);
+  const pinOverrideActive = toolkit.manualUnlockOverride || localPinOverride;
 
   // AI Tutor state
   const [selectedSubject, setSelectedSubject] = useState('Math');
@@ -281,6 +321,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     family.homeworkStatus === 'UNLOCKED_PASSED' ||
     family.homeworkStatus === 'UNLOCKED_MANUAL';
 
+  const familyRef = useRef(family);
+  familyRef.current = family;
+  const studentNameRef = useRef(studentName);
+  studentNameRef.current = studentName;
+
   // Browser Battery Status API monitor (<15% triggers calm low-battery alert to Parent Hub)
   useEffect(() => {
     let mounted = true;
@@ -296,11 +341,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       if (pct < 15 && !batteryObj.charging && !lowBatteryPingedRef.current) {
         lowBatteryPingedRef.current = true;
-        void reportBatteryAndArrivalPing(family, actorUid, {
+        const currentFamily = familyRef.current;
+        const currentName = studentNameRef.current;
+        void reportBatteryAndArrivalPing(currentFamily, actorUid, {
           batteryLevel: pct,
           batteryCharging: false,
           pingType: 'low_battery',
-          pingMessage: `${studentName}'s phone battery dropped to ${pct}%. Please remind them to plug in their charger.`,
+          pingMessage: `${currentName}'s phone battery dropped to ${pct}%. Please remind them to plug in their charger.`,
         });
       } else if (pct >= 20 || batteryObj.charging) {
         lowBatteryPingedRef.current = false;
@@ -327,7 +374,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         batteryObj.removeEventListener('chargingchange', handleBatteryChange);
       }
     };
-  }, [actorUid, family, studentName]);
+  }, [actorUid, family.familyCode]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -608,32 +655,32 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
           {/* Primary Student Navigation Tabs */}
           <div className="hidden lg:inline-flex items-center gap-1 p-1 bg-black/20 border border-white/15 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setActiveView('hub')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[36px] cursor-pointer ${
-                activeView === 'hub'
-                  ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 shadow-2xs'
-                  : 'text-emerald-100 hover:text-white'
-              }`}
-            >
-              Study Hub
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('library')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[36px] cursor-pointer ${
-                activeView === 'library'
-                  ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 shadow-2xs'
-                  : 'text-emerald-100 hover:text-white'
-              }`}
-            >
-              Maktabat al-Hikmah
-            </button>
+            {(
+              [
+                { id: 'hub', label: 'Study Hub' },
+                { id: 'videos', label: 'Safe Video Vault' },
+                { id: 'focus', label: 'Focus & Arcade' },
+                { id: 'exams', label: 'Exam Planner' },
+                { id: 'library', label: 'Maktabat al-Hikmah' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveView(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] cursor-pointer ${
+                  activeView === tab.id
+                    ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 shadow-2xs'
+                    : 'text-emerald-100 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {/* Live Next Prayer Countdown */}
-          <div className="hidden md:flex items-center gap-2 text-xs text-emerald-50 font-medium whitespace-nowrap">
+          <div className="hidden xl:flex items-center gap-2 text-xs text-emerald-50 font-medium whitespace-nowrap">
             <Moon className="w-4 h-4 text-amber-300 shrink-0" />
             {countdown ? (
               <span className="tabular-nums">
@@ -649,6 +696,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           {/* Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
+            <AppGuideButton compactOnMobile />
             <ThemeToggleButton />
             <button
               type="button"
@@ -672,32 +720,32 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
         {/* Mobile / Tablet Navigation + Prayer Countdown Strip */}
         <div className="lg:hidden relative z-10 px-4 py-2 bg-emerald-950/60 dark:bg-black/30 border-t border-white/10 flex items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 p-0.5 bg-black/25 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setActiveView('hub')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                activeView === 'hub'
-                  ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950'
-                  : 'text-emerald-100'
-              }`}
-            >
-              Study Hub
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('library')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                activeView === 'library'
-                  ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950'
-                  : 'text-emerald-100'
-              }`}
-            >
-              Maktabat al-Hikmah
-            </button>
+          <div className="inline-flex items-center gap-1 p-0.5 bg-black/25 rounded-xl overflow-x-auto max-w-full">
+            {(
+              [
+                { id: 'hub', label: 'Hub' },
+                { id: 'videos', label: 'Videos' },
+                { id: 'focus', label: 'Focus & Games' },
+                { id: 'exams', label: 'Exams' },
+                { id: 'library', label: 'Library' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveView(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                  activeView === tab.id
+                    ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950'
+                    : 'text-emerald-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
           {countdown && (
-            <span className="text-[11px] font-mono text-amber-300 font-semibold tabular-nums truncate">
+            <span className="hidden sm:inline text-[11px] font-mono text-amber-300 font-semibold tabular-nums shrink-0">
               {countdown.nextPrayer} {countdown.countdownText}
             </span>
           )}
@@ -706,9 +754,64 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {activeView === 'library' ? (
-          <IslamicLibraryView defaultLanguage={family.parentLanguage || 'en'} />
+          <IslamicLibraryView
+            defaultLanguage={family.parentLanguage || 'en'}
+            dailyTargetCompleted={toolkit.dailyAdhkarCompleted}
+            onCompleteDailyTarget={async (label) => {
+              if (toolkit.dailyAdhkarCompleted) return;
+              await creditWalletMinutes(family, actorUid, 'adhkar', 30, label);
+            }}
+          />
+        ) : activeView === 'videos' ? (
+          <SafeVideoVaultView
+            mode="student"
+            family={family}
+            actorUid={actorUid}
+            toolkit={toolkit}
+            approvedVideos={approvedVideos}
+            pinOverrideActive={pinOverrideActive}
+            onRequestPinOverride={() => setShowModuleOverridePin(true)}
+            onGoToDailyQuiz={() => setShowDailyPracticeQuiz(true)}
+            onGoToLibrary={() => setActiveView('library')}
+          />
+        ) : activeView === 'focus' ? (
+          <div className="space-y-6">
+            <GuidedFocusTimer
+              family={family}
+              actorUid={actorUid}
+              defaultSubject={selectedSubject}
+            />
+            <BrainTrainingGames
+              family={family}
+              actorUid={actorUid}
+              toolkit={toolkit}
+              pinOverrideActive={pinOverrideActive}
+              onRequestPinOverride={() => setShowModuleOverridePin(true)}
+              onGoToDailyQuiz={() => setShowDailyPracticeQuiz(true)}
+              onGoToLibrary={() => setActiveView('library')}
+            />
+          </div>
+        ) : activeView === 'exams' ? (
+          <ExamPlannerSection
+            family={family}
+            actorUid={actorUid}
+            examPlans={examPlans}
+          />
         ) : (
         <>
+        {/* Screen-Time Reward Bank Wallet ("Worship & Study First") */}
+        <ScreenTimeWalletCard
+          mode="student"
+          family={family}
+          actorUid={actorUid}
+          toolkit={toolkit}
+          pinOverrideActive={pinOverrideActive}
+          onOpenDailyQuiz={() => setShowDailyPracticeQuiz(true)}
+          onOpenLibrary={() => setActiveView('library')}
+          onOpenVideoVault={() => setActiveView('videos')}
+          onOpenGames={() => setActiveView('focus')}
+          onRequestPinOverride={() => setShowModuleOverridePin(true)}
+        />
         {/* Celebratory 20-Minute Good Deed Bonus Play Pass Banner */}
         {hasActiveBonusPass && (
           <section className="rounded-3xl bg-gradient-to-r from-[#065F46] via-emerald-800 to-[#D97706] text-white p-5 sm:p-6 shadow-md">
@@ -1082,6 +1185,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               family.homeworkTopic || `${selectedSubject} study topic`
             }
             recentNotes={teachBackNotes}
+          />
+
+          {/* Family Barakah Streaks & Sadaqah Challenge */}
+          <FamilyBarakahBoard
+            mode="student"
+            family={family}
+            actorUid={actorUid}
+            toolkit={toolkit}
           />
           </div>
 
@@ -1477,6 +1588,39 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           family={family}
           language={family.parentLanguage || 'en'}
           onClose={() => setShowLiveVoice(false)}
+        />
+      )}
+
+      {/* 10-Minute Daily Math/Science Practice Quiz (+30m Reward Bank) */}
+      {showDailyPracticeQuiz && (
+        <PracticeQuizModal
+          mode="daily_practice"
+          family={family}
+          actorUid={actorUid}
+          onClose={() => setShowDailyPracticeQuiz(false)}
+        />
+      )}
+
+      {/* Study Lock Dual-Gate Parent PIN Override Modal */}
+      {showModuleOverridePin && (
+        <PinPadModal
+          title="Parent PIN Study Override"
+          subtitle="Enter 4-digit Parent PIN to unlock Safe Video Vault & Reward Games today"
+          familyCode={family.familyCode}
+          pinHash={family.pinHash}
+          onCancel={() => setShowModuleOverridePin(false)}
+          onSuccess={async () => {
+            try {
+              sessionStorage.setItem(overrideStorageKey, '1');
+            } catch {
+              // Ignore storage failures
+            }
+            setLocalPinOverride(true);
+            if (actorUid === family.parentUid) {
+              await updateLockSettings(family, { manualUnlockOverride: true });
+            }
+            setShowModuleOverridePin(false);
+          }}
         />
       )}
     </div>

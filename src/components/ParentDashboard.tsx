@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
@@ -17,6 +18,7 @@ import {
   UserPlus,
   Volume2,
   VolumeX,
+  Youtube,
 } from 'lucide-react';
 import {
   acknowledgeHomeworkVoiceNotif,
@@ -30,7 +32,9 @@ import { LANGUAGE_OPTIONS, PARENT_TRANSLATIONS } from '../lib/i18n';
 import { getTodayDateKey } from '../lib/prayerUtils';
 import {
   STUDENT_CLASSES,
+  type ApprovedVideo,
   type EngagementState,
+  type ExamPlan,
   type FamilyDoc,
   type FamilyEvent,
   type SafePlace,
@@ -38,7 +42,10 @@ import {
   type StudentClassOption,
   type SupportedLanguage,
   type TeachBackNote,
+  type ToolkitState,
 } from '../lib/types';
+import { ExamPlannerSection } from './ExamPlannerSection';
+import { FamilyBarakahBoard } from './FamilyBarakahBoard';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
 import { IslamicLibraryView } from './IslamicLibraryView';
 import { LiveVoiceAssistantModal } from './LiveVoiceAssistantModal';
@@ -51,6 +58,10 @@ import {
 import { ParentHomeworkCard } from './ParentHomeworkCard';
 import { ParentLocationMap } from './ParentLocationMap';
 import { PinPadModal } from './PinPadModal';
+import { SafeVideoVaultView } from './SafeVideoVaultView';
+import { ScreenTimeWalletCard } from './ScreenTimeWalletCard';
+import { SundayReportCard } from './SundayReportCard';
+import { AppGuideButton } from './WelcomeTutorialModal';
 import { ThemeToggleButton } from '../lib/theme';
 
 interface ParentDashboardProps {
@@ -61,6 +72,9 @@ interface ParentDashboardProps {
   schedules: ScheduleItem[];
   safePlaces: SafePlace[];
   engagement: EngagementState | null;
+  toolkit: ToolkitState;
+  approvedVideos: ApprovedVideo[];
+  examPlans: ExamPlan[];
   mapsApiKey: string;
   onSwitchToStudentMode: () => void;
   onSignOut: () => void;
@@ -74,14 +88,22 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   schedules,
   safePlaces,
   engagement,
+  toolkit,
+  approvedVideos,
+  examPlans,
   mapsApiKey,
   onSwitchToStudentMode,
   onSignOut,
 }) => {
   // Always require 4-digit Parent PIN on open or resume
   const [isUnlocked, setIsUnlocked] = useState(false);
-  const [activeTab, setActiveTab] = useState<'hub' | 'library' | 'map'>('hub');
+  const [activeTab, setActiveTab] = useState<
+    'hub' | 'videos' | 'exams' | 'library' | 'map'
+  >('hub');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [pendingPinAction, setPendingPinAction] = useState<(() => void) | null>(
+    null
+  );
 
   // Voice Summary Player state
   const [voiceState, setVoiceState] = useState<'idle' | 'loading' | 'playing'>(
@@ -117,6 +139,21 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [savingStudent, setSavingStudent] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  useEffect(() => {
+    if (!showStudentEditor) {
+      setEditStudentName(family.studentName || '');
+      setEditStudentClass(family.studentClass || 'Class 8');
+      setEditStudentCity(family.studentCity || 'Hyderabad');
+      setEditStudentPhone(family.studentPhone || '');
+    }
+  }, [
+    family.studentName,
+    family.studentClass,
+    family.studentCity,
+    family.studentPhone,
+    showStudentEditor,
+  ]);
+
   const lang: SupportedLanguage = family.parentLanguage || 'en';
   const copy = PARENT_TRANSLATIONS[lang] || PARENT_TRANSLATIONS.en;
 
@@ -125,16 +162,36 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const prayersCompletedToday = isNewDay ? 0 : family.prayersCompletedToday;
   const isRedAlert = family.safetyStatus === 'RED_ALERT';
 
+  const stopSpeaking = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setVoiceState('idle');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+  }, [stopSpeaking]);
+
   // Re-lock Parent Mode whenever the browser tab is hidden and resumed
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         setIsUnlocked(false);
+        stopSpeaking();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [stopSpeaking]);
 
   // Synthesize gentle urgent alarm chime while RED_ALERT is active
   useEffect(() => {
@@ -182,19 +239,6 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       }
     };
   }, [isUnlocked, isRedAlert, alarmMuted]);
-
-  const stopSpeaking = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setVoiceState('idle');
-  }, []);
-
-  useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 
   const speakWithWebSpeech = useCallback(
     (text: string, locale: string) => {
@@ -394,6 +438,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           {/* Hub Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
+            <AppGuideButton compactOnMobile />
             <ThemeToggleButton />
             <button
               type="button"
@@ -424,7 +469,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('hub')}
-              className={`px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors min-h-[44px] cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
                 activeTab === 'hub'
                   ? 'bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white'
                   : 'text-slate-600 dark:text-emerald-100 hover:text-slate-900'
@@ -435,8 +480,32 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('videos')}
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
+                activeTab === 'videos'
+                  ? 'bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white'
+                  : 'text-slate-600 dark:text-emerald-100 hover:text-slate-900'
+              }`}
+            >
+              <Youtube className="w-4 h-4" />
+              Safe Video Vault
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('exams')}
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
+                activeTab === 'exams'
+                  ? 'bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white'
+                  : 'text-slate-600 dark:text-emerald-100 hover:text-slate-900'
+              }`}
+            >
+              <CalendarClock className="w-4 h-4" />
+              Exam Planner
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('library')}
-              className={`px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors min-h-[44px] cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
                 activeTab === 'library'
                   ? 'bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white'
                   : 'text-slate-600 dark:text-emerald-100 hover:text-slate-900'
@@ -448,7 +517,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('map')}
-              className={`px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors min-h-[44px] cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
                 activeTab === 'map'
                   ? isRedAlert
                     ? 'bg-red-600 text-white'
@@ -609,6 +678,22 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
         {activeTab === 'library' ? (
           <IslamicLibraryView defaultLanguage={lang} />
+        ) : activeTab === 'videos' ? (
+          <SafeVideoVaultView
+            mode="parent"
+            family={family}
+            actorUid={actorUid}
+            toolkit={toolkit}
+            approvedVideos={approvedVideos}
+            pinOverrideActive={true}
+            onRequestPinOverride={() => {}}
+          />
+        ) : activeTab === 'exams' ? (
+          <ExamPlannerSection
+            family={family}
+            actorUid={actorUid}
+            examPlans={examPlans}
+          />
         ) : activeTab === 'map' ? (
           <ParentLocationMap
             family={family}
@@ -877,6 +962,35 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </div>
             </div>
 
+            {/* Screen-Time Reward Bank & In-App Study Lock Module Toggles */}
+            <ScreenTimeWalletCard
+              mode="parent"
+              family={family}
+              actorUid={actorUid}
+              toolkit={toolkit}
+              pinOverrideActive={toolkit.manualUnlockOverride}
+              onRequestParentSettingsPin={(onVerified) =>
+                setPendingPinAction(() => onVerified)
+              }
+            />
+
+            {/* Weekly "Sunday Report Card" (Sulafat Multilingual Audio + WhatsApp Share) */}
+            <SundayReportCard
+              family={family}
+              language={lang}
+              events={events}
+              examPlans={examPlans}
+              toolkit={toolkit}
+            />
+
+            {/* Family Barakah Streaks & Sadaqah Challenge */}
+            <FamilyBarakahBoard
+              mode="parent"
+              family={family}
+              actorUid={actorUid}
+              toolkit={toolkit}
+            />
+
             {/* Parent Engagement Hub: Bonus Pass, Teach-Me-Back, Exam Voice Alerts, Battery & Safe-Arrival */}
             <ParentEngagementHub
               family={family}
@@ -897,6 +1011,46 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               onRequestManualUnlock={() => setShowManualUnlockPin(true)}
               onSwitchToStudentMode={onSwitchToStudentMode}
             />
+
+            {/* Tab-Switch Distraction Alerts Highlight */}
+            {events.some((ev) => ev.type === 'focus_distraction_alert') && (
+              <section className="bg-amber-50/90 dark:bg-amber-950/40 rounded-3xl border border-amber-300 dark:border-[#F59E0B]/45 p-5 sm:p-6 shadow-sm space-y-3">
+                <div className="flex items-center gap-2 text-amber-950 dark:text-[#F59E0B]">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  <h2 className="font-display text-lg font-semibold">
+                    Recent Tab-Switch Distraction Alerts
+                  </h2>
+                </div>
+                <div className="space-y-2">
+                  {events
+                    .filter((ev) => ev.type === 'focus_distraction_alert')
+                    .slice(0, 3)
+                    .map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="p-3 rounded-2xl bg-white/90 dark:bg-[#042F2E] border border-amber-200 dark:border-[#F59E0B]/25 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                            {ev.title}
+                          </p>
+                          <p className="text-xs text-slate-600 dark:text-emerald-100/80">
+                            {ev.detail}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-mono text-amber-800 dark:text-[#F59E0B] shrink-0 tabular-nums">
+                          {ev.createdAt?.toDate
+                            ? ev.createdAt.toDate().toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'Just now'}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </section>
+            )}
 
             {/* Real-Time Family Activity Feed */}
             <section className="bg-white dark:bg-[#064E3B] rounded-3xl border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/25 p-6 sm:p-7 shadow-sm space-y-4">
@@ -919,9 +1073,14 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-stone-100 dark:divide-emerald-800">
-                  {events.slice(0, 10).map((ev) => {
-                    const isSosEv = ev.type === 'sos_triggered';
-                    const isPrayerEv = ev.type === 'prayer_completed';
+                  {events.slice(0, 12).map((ev) => {
+                    const isSosEv =
+                      ev.type === 'sos_triggered' ||
+                      ev.type === 'focus_distraction_alert';
+                    const isPrayerEv =
+                      ev.type === 'prayer_completed' ||
+                      ev.type === 'barakah_milestone' ||
+                      ev.type === 'wallet_credited';
                     return (
                       <div
                         key={ev.id}
@@ -1010,6 +1169,22 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           studyMinutesToday={studyMinutesToday}
           prayersCompletedToday={prayersCompletedToday}
           onClose={() => setShowCoachChat(false)}
+        />
+      )}
+
+      {/* PIN Verification Modal when Lock Parent Settings is enabled */}
+      {pendingPinAction && (
+        <PinPadModal
+          title="Confirm Study Lock Settings Change"
+          subtitle="Enter 4-digit Parent PIN to modify Study Lock & Override settings"
+          familyCode={family.familyCode}
+          pinHash={family.pinHash}
+          onCancel={() => setPendingPinAction(null)}
+          onSuccess={() => {
+            const action = pendingPinAction;
+            setPendingPinAction(null);
+            action();
+          }}
         />
       )}
     </div>

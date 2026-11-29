@@ -57,8 +57,14 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
   const cancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const familyRef = useRef(family);
+  familyRef.current = family;
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const hasInitializedRef = useRef(false);
 
   const fetchFreshQuiz = useCallback(async () => {
+    const f = familyRef.current;
     setPhase('loading');
     setErrorMsg('');
     setAnswers({});
@@ -72,12 +78,12 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          subject: family.homeworkSubject,
-          topic: family.homeworkTopic,
-          concepts: family.homeworkConcepts,
-          studentClass: family.studentClass || 'Class 8',
-          attemptNumber: (family.homeworkAttemptCount || 0) + 1,
-          missedConcepts: family.homeworkMissedConcepts || [],
+          subject: f.homeworkSubject,
+          topic: f.homeworkTopic,
+          concepts: f.homeworkConcepts,
+          studentClass: f.studentClass || 'Class 8',
+          attemptNumber: (f.homeworkAttemptCount || 0) + 1,
+          missedConcepts: f.homeworkMissedConcepts || [],
         }),
       });
       const data = await parseApiJson<{
@@ -94,16 +100,11 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
       );
       setPhase('error');
     }
-  }, [
-    family.homeworkAttemptCount,
-    family.homeworkConcepts,
-    family.homeworkMissedConcepts,
-    family.homeworkSubject,
-    family.homeworkTopic,
-    family.studentClass,
-  ]);
+  }, []);
 
   useEffect(() => {
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
     void fetchFreshQuiz();
   }, [fetchFreshQuiz]);
 
@@ -161,6 +162,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
   const finishQuiz = useCallback(
     async (finalAnswers: Record<number, number | null>) => {
+      const f = familyRef.current;
       setPhase('submitting');
       const total = questions.length;
       let correct = 0;
@@ -171,7 +173,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         if (picked === q.correctIndex) {
           correct += 1;
         } else {
-          missedSet.add(q.concept || family.homeworkTopic);
+          missedSet.add(q.concept || f.homeworkTopic);
         }
       });
 
@@ -185,7 +187,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
       setPendingPassed(passed);
 
       try {
-        await recordHomeworkQuizAttempt(family, actorUid, {
+        await recordHomeworkQuizAttempt(f, actorUid, {
           scorePercent,
           passed,
           missedConcepts: missedList,
@@ -201,14 +203,14 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         setPhase('sync_error');
       }
     },
-    [actorUid, family, questions]
+    [actorUid, questions]
   );
 
   const retrySyncAttempt = async () => {
     setPhase('submitting');
     setErrorMsg('');
     try {
-      await recordHomeworkQuizAttempt(family, actorUid, {
+      await recordHomeworkQuizAttempt(familyRef.current, actorUid, {
         scorePercent: finalScore,
         passed: pendingPassed,
         missedConcepts,
@@ -248,17 +250,19 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
   // Auto-advance when 45s timer hits 0
   useEffect(() => {
     if (phase !== 'active' || secondsLeft > 0) return;
+    const latest = answersRef.current;
     const nextAnswers = {
-      ...answers,
-      [currentIndex]: answers[currentIndex] ?? null,
+      ...latest,
+      [currentIndex]: latest[currentIndex] ?? null,
     };
+    answersRef.current = nextAnswers;
     setAnswers(nextAnswers);
     if (currentIndex + 1 < questions.length) {
       setCurrentIndex((i) => i + 1);
     } else {
       void finishQuiz(nextAnswers);
     }
-  }, [secondsLeft, phase, answers, currentIndex, questions.length, finishQuiz]);
+  }, [secondsLeft, phase, currentIndex, questions.length, finishQuiz]);
 
   const currentQuestion = questions[currentIndex];
   const selectedOption = answers[currentIndex];
@@ -298,7 +302,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
       }}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto select-none"
     >
-      <div className="max-w-2xl w-full bg-white rounded-3xl border border-stone-200 shadow-2xl overflow-hidden my-auto">
+      <div className="max-w-2xl w-full bg-white dark:bg-[#042F2E] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/35 shadow-2xl overflow-hidden my-auto">
         {/* Top Bar */}
         <div className="px-6 py-4 bg-[#065F46] text-white flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -325,13 +329,13 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         <div className="p-6 sm:p-8">
           {phase === 'loading' && (
             <div className="py-12 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-[#065F46] mx-auto flex items-center justify-center animate-pulse">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] mx-auto flex items-center justify-center animate-pulse">
                 <BookOpen className="w-7 h-7" />
               </div>
-              <h3 className="font-display text-2xl font-semibold text-slate-900">
+              <h3 className="font-display text-2xl font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Preparing Your Fresh Quiz...
               </h3>
-              <p className="text-sm text-slate-600 max-w-md mx-auto">
+              <p className="text-sm text-slate-600 dark:text-emerald-100/85 max-w-md mx-auto">
                 Generating randomized questions strictly from today’s parent-assigned
                 topic. Please stay on this screen while answering.
               </p>
@@ -340,23 +344,23 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
           {phase === 'error' && (
             <div className="py-8 text-center space-y-4">
-              <AlertTriangle className="w-12 h-12 text-[#D97706] mx-auto" />
-              <h3 className="text-xl font-semibold text-slate-900">
+              <AlertTriangle className="w-12 h-12 text-[#D97706] dark:text-[#F59E0B] mx-auto" />
+              <h3 className="text-xl font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Could not generate quiz
               </h3>
-              <p className="text-sm text-slate-600">{errorMsg}</p>
+              <p className="text-sm text-slate-600 dark:text-emerald-100/85">{errorMsg}</p>
               <div className="flex justify-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => void fetchFreshQuiz()}
-                  className="px-5 py-3 rounded-xl bg-[#065F46] text-white text-sm font-semibold hover:bg-emerald-900 min-h-[44px]"
+                  className="px-5 py-3 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white text-sm font-semibold hover:bg-emerald-900 min-h-[44px]"
                 >
                   Try Again
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-3 rounded-xl bg-stone-100 text-slate-700 text-sm font-semibold hover:bg-stone-200 min-h-[44px]"
+                  className="px-5 py-3 rounded-xl bg-stone-100 dark:bg-[#064E3B] text-slate-700 dark:text-emerald-100 text-sm font-semibold hover:bg-stone-200 min-h-[44px]"
                 >
                   Close
                 </button>
@@ -366,14 +370,14 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
           {phase === 'cancelled' && (
             <div className="py-8 text-center space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-700 mx-auto flex items-center justify-center">
+              <div className="w-16 h-16 rounded-2xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 mx-auto flex items-center justify-center">
                 <ShieldAlert className="w-8 h-8" />
               </div>
               <div>
-                <h3 className="font-display text-2xl font-semibold text-red-900">
+                <h3 className="font-display text-2xl font-semibold text-red-900 dark:text-red-200">
                   Quiz Attempt Cancelled
                 </h3>
-                <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
+                <p className="text-sm text-slate-600 dark:text-emerald-100/85 mt-2 max-w-md mx-auto leading-relaxed">
                   You left the Hikmora quiz screen for more than 3 seconds. To
                   keep verification fair and honest, please stay on this screen
                   without switching apps or tabs.
@@ -383,7 +387,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void fetchFreshQuiz()}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#065F46] text-white text-sm font-semibold hover:bg-emerald-900 min-h-[48px]"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white text-sm font-semibold hover:bg-emerald-900 min-h-[48px]"
                 >
                   <RefreshCw className="w-4 h-4" />
                   Restart Fresh Quiz
@@ -391,7 +395,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-6 py-3 rounded-xl bg-stone-100 text-slate-700 text-sm font-semibold hover:bg-stone-200 min-h-[48px]"
+                  className="px-6 py-3 rounded-xl bg-stone-100 dark:bg-[#064E3B] text-slate-700 dark:text-emerald-100 text-sm font-semibold hover:bg-stone-200 min-h-[48px]"
                 >
                   Return to Study
                 </button>
@@ -402,9 +406,9 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
           {phase === 'active' && currentQuestion && (
             <div className="space-y-6">
               {/* Safeguard Status Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100">
-                <div className="flex items-center gap-3 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-900 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100 dark:border-emerald-800">
+                <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-emerald-200/80">
+                  <span className="font-semibold text-slate-900 dark:text-[#F8FAFC] tabular-nums">
                     Question {currentIndex + 1} of {questions.length}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -412,7 +416,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 </div>
                 <div
                   className={`inline-flex items-center gap-1.5 font-mono text-sm font-semibold tabular-nums ${
-                    secondsLeft <= 10 ? 'text-red-700' : 'text-[#065F46]'
+                    secondsLeft <= 10 ? 'text-red-700 dark:text-red-300' : 'text-[#065F46] dark:text-[#F59E0B]'
                   }`}
                 >
                   <Clock className="w-4 h-4" />
@@ -421,8 +425,8 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
               </div>
 
               {briefSwitchWarning && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0" />
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-[#F59E0B]/40 text-xs text-amber-900 dark:text-amber-100 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B] shrink-0" />
                   <span>
                     Please stay on the quiz screen. Leaving for more than 3
                     seconds will cancel your attempt.
@@ -432,27 +436,27 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
               {/* Question Text */}
               <div className="space-y-2">
-                <p className="text-xs font-medium text-[#D97706]">
+                <p className="text-xs font-medium text-[#D97706] dark:text-[#F59E0B]">
                   Concept: {currentQuestion.concept}
                 </p>
-                <h3 className="text-lg sm:text-xl font-semibold text-slate-900 leading-snug">
+                <h3 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-[#F8FAFC] leading-snug">
                   {currentQuestion.question}
                 </h3>
               </div>
 
               {/* 4-Second Anti-Random-Tap Notice */}
               {readLockLeft > 0 ? (
-                <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-slate-600 flex items-center justify-between">
+                <div className="p-3 rounded-xl bg-stone-50 dark:bg-[#064E3B] border border-stone-200 dark:border-[#F59E0B]/25 text-xs font-medium text-slate-600 dark:text-emerald-100 flex items-center justify-between">
                   <span className="inline-flex items-center gap-2">
-                    <Lock className="w-3.5 h-3.5 text-[#065F46]" />
+                    <Lock className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
                     Read the question carefully before selecting an answer...
                   </span>
-                  <span className="font-mono font-semibold text-[#065F46] tabular-nums">
+                  <span className="font-mono font-semibold text-[#065F46] dark:text-[#F59E0B] tabular-nums">
                     Unlocks in {readLockLeft}s
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-emerald-200/80">
                   <EyeOff className="w-3.5 h-3.5" />
                   <span>
                     Answers are graded at the end of the quiz once all questions
@@ -474,17 +478,17 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                       onClick={() => handleSelectOption(idx)}
                       className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 min-h-[52px] ${
                         readLockLeft > 0
-                          ? 'bg-stone-50 border-stone-200 text-slate-400 cursor-not-allowed opacity-75'
+                          ? 'bg-stone-50 dark:bg-[#064E3B]/50 border-stone-200 dark:border-emerald-800 text-slate-400 dark:text-emerald-200/40 cursor-not-allowed opacity-75'
                           : isSelected
-                            ? 'bg-emerald-50 border-[#065F46] text-slate-900 shadow-xs'
-                            : 'bg-white border-stone-200 hover:border-emerald-300 hover:bg-stone-50/70 text-slate-800'
+                            ? 'bg-emerald-50 dark:bg-[#064E3B] border-[#065F46] dark:border-[#F59E0B] text-slate-900 dark:text-[#F8FAFC] shadow-xs'
+                            : 'bg-white dark:bg-[#064E3B]/70 border-stone-200 dark:border-[#F59E0B]/20 hover:border-emerald-300 dark:hover:border-[#F59E0B]/60 hover:bg-stone-50/70 text-slate-800 dark:text-[#F8FAFC]'
                       }`}
                     >
                       <span
                         className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-semibold shrink-0 mt-0.5 ${
                           isSelected
-                            ? 'bg-[#065F46] text-white'
-                            : 'bg-stone-100 text-slate-600'
+                            ? 'bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950'
+                            : 'bg-stone-100 dark:bg-[#042F2E] text-slate-600 dark:text-emerald-100'
                         }`}
                       >
                         {letter}
@@ -502,7 +506,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-800 py-2 min-h-[44px]"
+                  className="text-xs font-medium text-slate-500 dark:text-emerald-200/80 hover:text-slate-800 dark:hover:text-white py-2 min-h-[44px]"
                 >
                   Cancel Quiz
                 </button>
@@ -514,7 +518,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                     selectedOption === null
                   }
                   onClick={handleNext}
-                  className="px-6 py-3 rounded-xl bg-[#065F46] hover:bg-emerald-900 text-white text-sm font-semibold transition-colors min-h-[48px] disabled:opacity-40"
+                  className="px-6 py-3 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white text-sm font-semibold transition-colors min-h-[48px] disabled:opacity-40"
                 >
                   {currentIndex + 1 < questions.length
                     ? 'Next Question'
@@ -526,10 +530,10 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
           {phase === 'submitting' && (
             <div className="py-12 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#065F46] mx-auto flex items-center justify-center animate-pulse">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] mx-auto flex items-center justify-center animate-pulse">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <p className="text-base font-semibold text-slate-900">
+              <p className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Verifying your answers &amp; syncing with Parent Hub...
               </p>
             </div>
@@ -537,18 +541,18 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
 
           {phase === 'sync_error' && (
             <div className="py-8 text-center space-y-4">
-              <AlertTriangle className="w-12 h-12 text-[#D97706] mx-auto" />
-              <h3 className="text-xl font-semibold text-slate-900">
+              <AlertTriangle className="w-12 h-12 text-[#D97706] dark:text-[#F59E0B] mx-auto" />
+              <h3 className="text-xl font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Score Ready ({finalScore}%) — Sync Interrupted
               </h3>
-              <p className="text-sm text-slate-600 max-w-md mx-auto">
+              <p className="text-sm text-slate-600 dark:text-emerald-100/85 max-w-md mx-auto">
                 {errorMsg}
               </p>
               <div className="flex flex-wrap justify-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => void retrySyncAttempt()}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#065F46] text-white text-sm font-semibold hover:bg-emerald-900 min-h-[44px]"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white text-sm font-semibold hover:bg-emerald-900 min-h-[44px]"
                 >
                   <RefreshCw className="w-4 h-4" />
                   Retry Syncing Score
@@ -556,7 +560,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-3 rounded-xl bg-stone-100 text-slate-700 text-sm font-semibold hover:bg-stone-200 min-h-[44px]"
+                  className="px-5 py-3 rounded-xl bg-stone-100 dark:bg-[#064E3B] text-slate-700 dark:text-emerald-100 text-sm font-semibold hover:bg-stone-200 min-h-[44px]"
                 >
                   Close
                 </button>
@@ -567,16 +571,16 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
           {phase === 'passed' && (
             <div className="space-y-6">
               <div className="text-center py-4 space-y-3">
-                <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#065F46] mx-auto flex items-center justify-center">
+                <div className="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] mx-auto flex items-center justify-center">
                   <CheckCircle2 className="w-9 h-9" />
                 </div>
-                <p className="text-sm font-semibold text-[#D97706]">
+                <p className="text-sm font-semibold text-[#D97706] dark:text-[#F59E0B]">
                   Score: {finalScore}% ({correctCount} / {questions.length} Correct)
                 </p>
-                <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#065F46] [text-wrap:balance]">
+                <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#065F46] dark:text-[#F8FAFC] [text-wrap:balance]">
                   MashaAllah! Homework Verified — Entertainment Unlocked
                 </h3>
-                <p className="text-sm text-slate-600 max-w-md mx-auto">
+                <p className="text-sm text-slate-600 dark:text-emerald-100/85 max-w-md mx-auto">
                   Play Store, games, and entertainment apps are now unlocked. A
                   regional voice notification has been sent to {family.parentName}’s
                   Parent Hub!
@@ -584,7 +588,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
               </div>
 
               {/* Post-Quiz Review */}
-              <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1 border-t border-stone-100 pt-4">
+              <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1 border-t border-stone-100 dark:border-emerald-800 pt-4">
                 {questions.map((q, idx) => {
                   const ok = answers[idx] === q.correctIndex;
                   return (
@@ -592,14 +596,14 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                       key={q.id}
                       className={`p-3.5 rounded-2xl border text-xs ${
                         ok
-                          ? 'bg-emerald-50/50 border-emerald-200 text-slate-800'
-                          : 'bg-amber-50/60 border-amber-200 text-slate-800'
+                          ? 'bg-emerald-50/50 dark:bg-[#064E3B] border-emerald-200 dark:border-emerald-500/40 text-slate-800 dark:text-[#F8FAFC]'
+                          : 'bg-amber-50/60 dark:bg-amber-950/40 border-amber-200 dark:border-[#F59E0B]/40 text-slate-800 dark:text-[#F8FAFC]'
                       }`}
                     >
                       <p className="font-semibold">
                         Q{idx + 1}: {q.question}
                       </p>
-                      <p className="text-slate-600 mt-1">
+                      <p className="text-slate-600 dark:text-emerald-100/85 mt-1">
                         {ok ? 'Correct' : `Correct answer: ${q.options[q.correctIndex]}`} ·{' '}
                         {q.explanation}
                       </p>
@@ -620,7 +624,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full py-3.5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm min-h-[50px]"
+                className="w-full py-3.5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white font-semibold text-sm min-h-[50px]"
               >
                 Return to Student Dashboard
               </button>
@@ -630,16 +634,16 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
           {phase === 'failed' && (
             <div className="space-y-6">
               <div className="text-center py-3 space-y-2.5">
-                <div className="w-16 h-16 rounded-2xl bg-amber-50 text-[#D97706] mx-auto flex items-center justify-center">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-[#064E3B] text-[#D97706] dark:text-[#F59E0B] mx-auto flex items-center justify-center">
                   <Lock className="w-8 h-8" />
                 </div>
-                <p className="text-sm font-semibold text-red-700 tabular-nums">
+                <p className="text-sm font-semibold text-red-700 dark:text-red-300 tabular-nums">
                   Score: {finalScore}% ({correctCount} / {questions.length} Correct · 50% Required)
                 </p>
-                <h3 className="font-display text-2xl font-semibold text-slate-900">
+                <h3 className="font-display text-2xl font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Almost there — Let’s Review First
                 </h3>
-                <p className="text-sm text-slate-600 max-w-md mx-auto">
+                <p className="text-sm text-slate-600 dark:text-emerald-100/85 max-w-md mx-auto">
                   Entertainment apps and Play Store remain paused. Review the
                   concepts you missed with the AI Tutor during your 5-minute
                   study cooldown, then retake a brand-new quiz.
@@ -647,11 +651,11 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
               </div>
 
               {/* Missed Concepts */}
-              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
-                <p className="text-xs font-semibold text-amber-950">
+              <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-[#064E3B] border border-amber-200 dark:border-[#F59E0B]/35 space-y-2">
+                <p className="text-xs font-semibold text-amber-950 dark:text-[#F59E0B]">
                   Concepts to Review Before Retake:
                 </p>
-                <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-5">
+                <ul className="space-y-1.5 text-sm text-slate-800 dark:text-emerald-100 list-disc pl-5">
                   {missedConcepts.map((c, i) => (
                     <li key={i}>{c}</li>
                   ))}
@@ -662,7 +666,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onReviewWeakTopics(missedConcepts)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm min-h-[50px]"
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white font-semibold text-sm min-h-[50px]"
                 >
                   <BookOpen className="w-4 h-4" />
                   Review Weak Topics with AI Tutor
@@ -670,7 +674,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                 <button
                   type="button"
                   onClick={onRequestManualUnlock}
-                  className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-semibold text-xs min-h-[50px]"
+                  className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-stone-100 dark:bg-[#064E3B] hover:bg-stone-200 dark:hover:bg-emerald-900 text-slate-700 dark:text-emerald-100 font-semibold text-xs min-h-[50px]"
                 >
                   <KeyRound className="w-4 h-4" />
                   Parent PIN Override

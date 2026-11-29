@@ -69,12 +69,14 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
 
   const quranAbortRef = useRef<AbortController | null>(null);
   const audioAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
   const refreshStats = async () => {
     const [s, a] = await Promise.all([
       getLibraryStorageStats(),
       getCachedAudioSurahs(selectedQariId),
     ]);
+    if (!mountedRef.current) return;
     setStats(s);
     setCachedAudioSurahs(a);
   };
@@ -84,7 +86,9 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
   }, [selectedQariId]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       quranAbortRef.current?.abort();
       audioAbortRef.current?.abort();
     };
@@ -97,18 +101,22 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
     setQuranProgress({ done: 1, total: 114, label: 'Starting full Quran sync...' });
     try {
       const res = await downloadCompleteQuranForOffline(
-        (done, total, label) => setQuranProgress({ done, total, label }),
+        (done, total, label) => {
+          if (mountedRef.current) setQuranProgress({ done, total, label });
+        },
         controller.signal
       );
+      if (!mountedRef.current) return;
       setStatusMessage(res.message);
       await refreshStats();
       onDataUpdated();
     } catch (err) {
+      if (!mountedRef.current) return;
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to complete Quran download.'
       );
     } finally {
-      setQuranProgress(null);
+      if (mountedRef.current) setQuranProgress(null);
       quranAbortRef.current = null;
     }
   };
@@ -123,18 +131,22 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
       const res = await downloadSurahAudioForOffline(
         activeSurahNumber,
         selectedQariId,
-        (done, total) => setAudioProgress({ done, total }),
+        (done, total) => {
+          if (mountedRef.current) setAudioProgress({ done, total });
+        },
         controller.signal
       );
+      if (!mountedRef.current) return;
       setStatusMessage(res.message);
       await refreshStats();
       onDataUpdated();
     } catch (err) {
+      if (!mountedRef.current) return;
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to cache Surah audio.'
       );
     } finally {
-      setAudioProgress(null);
+      if (mountedRef.current) setAudioProgress(null);
       audioAbortRef.current = null;
     }
   };
@@ -143,22 +155,28 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
     setHadithBusy((prev) => ({ ...prev, [cid]: 'Connecting...' }));
     setStatusMessage('');
     try {
-      const res = await downloadHadithCollectionForOffline(cid, (_pct, label) =>
-        setHadithBusy((prev) => ({ ...prev, [cid]: label }))
-      );
+      const res = await downloadHadithCollectionForOffline(cid, (_pct, label) => {
+        if (mountedRef.current) {
+          setHadithBusy((prev) => ({ ...prev, [cid]: label }));
+        }
+      });
+      if (!mountedRef.current) return;
       setStatusMessage(res.message);
       await refreshStats();
       onDataUpdated();
     } catch (err) {
+      if (!mountedRef.current) return;
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to download Hadith collection.'
       );
     } finally {
-      setHadithBusy((prev) => {
-        const next = { ...prev };
-        delete next[cid];
-        return next;
-      });
+      if (mountedRef.current) {
+        setHadithBusy((prev) => {
+          const next = { ...prev };
+          delete next[cid];
+          return next;
+        });
+      }
     }
   };
 
@@ -167,15 +185,17 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
     setStatusMessage('');
     try {
       const res = await downloadExtendedDuasForOffline();
+      if (!mountedRef.current) return;
       setStatusMessage(res.message);
       await refreshStats();
       onDataUpdated();
     } catch (err) {
+      if (!mountedRef.current) return;
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to download Duas pack.'
       );
     } finally {
-      setDuasBusy(false);
+      if (mountedRef.current) setDuasBusy(false);
     }
   };
 
@@ -183,13 +203,14 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
     setClearingScope(scope);
     try {
       await clearOfflineLibraryCache(scope);
+      if (!mountedRef.current) return;
       setStatusMessage(
         `Cleared ${scope === 'all' ? 'all downloaded packs' : scope} cache (pre-seeded starter texts kept ready).`
       );
       await refreshStats();
       onDataUpdated();
     } finally {
-      setClearingScope(null);
+      if (mountedRef.current) setClearingScope(null);
     }
   };
 

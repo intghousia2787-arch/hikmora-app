@@ -45,21 +45,21 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#F8FAF9] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-3xl border border-stone-200 p-8 text-center shadow-sm">
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-[#D97706] flex items-center justify-center mx-auto mb-5">
+        <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#042F2E] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white dark:bg-[#064E3B] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/30 p-8 text-center shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-[#042F2E] text-[#D97706] dark:text-[#F59E0B] flex items-center justify-center mx-auto mb-5">
               <ShieldAlert className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-semibold text-slate-900 mb-2">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-[#F8FAFC] mb-2">
               Something interrupted Hikmora
             </h2>
-            <p className="text-sm text-slate-600 mb-6 break-words">
+            <p className="text-sm text-slate-600 dark:text-emerald-100/85 mb-6 break-words">
               {displayDetail}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#065F46] text-white text-sm font-semibold hover:bg-emerald-900 transition-colors min-h-[44px]"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950 text-sm font-semibold hover:bg-emerald-900 dark:hover:bg-amber-400 transition-colors min-h-[44px]"
             >
               <RotateCcw className="w-4 h-4" />
               Reload Application

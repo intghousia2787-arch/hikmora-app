@@ -70,8 +70,30 @@ export const ParentHomeworkCard: React.FC<ParentHomeworkCardProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoNoteRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) {
+        clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop errors during unmount
+        }
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+    };
+  }, []);
 
   const processSelectedFile = async (file: File) => {
     setError('');
@@ -127,6 +149,7 @@ export const ParentHomeworkCard: React.FC<ParentHomeworkCardProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
       const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/webm')
@@ -148,6 +171,9 @@ export const ParentHomeworkCard: React.FC<ParentHomeworkCardProps> = ({
 
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null;
+        }
         const resolvedMime = (recorder.mimeType || preferredMime || 'audio/webm').split(';')[0];
         const blob = new Blob(audioChunksRef.current, { type: resolvedMime });
         if (blob.size < 256) {
@@ -357,7 +383,7 @@ export const ParentHomeworkCard: React.FC<ParentHomeworkCardProps> = ({
                 <button
                   type="button"
                   onClick={onSwitchToStudentMode}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-[#065F46] text-xs font-semibold min-h-[44px]"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-[#042F2E] border border-emerald-200 dark:border-[#F59E0B]/30 hover:bg-emerald-100 dark:hover:bg-[#065F46] text-[#065F46] dark:text-[#F8FAFC] text-xs font-semibold min-h-[44px]"
                 >
                   View Student Lock
                 </button>
@@ -365,9 +391,9 @@ export const ParentHomeworkCard: React.FC<ParentHomeworkCardProps> = ({
               <button
                 type="button"
                 onClick={onRequestManualUnlock}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-stone-300 hover:bg-stone-100 text-slate-800 text-xs font-semibold min-h-[44px]"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#042F2E] border border-stone-300 dark:border-[#F59E0B]/30 hover:bg-stone-100 dark:hover:bg-[#065F46] text-slate-800 dark:text-[#F8FAFC] text-xs font-semibold min-h-[44px]"
               >
-                <KeyRound className="w-4 h-4 text-[#D97706]" />
+                <KeyRound className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B]" />
                 Manual Unlock (4-Digit PIN)
               </button>
             </div>

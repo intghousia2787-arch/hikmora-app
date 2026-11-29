@@ -32,6 +32,8 @@ const AUDIO_CACHE_NAME = 'hikmora-quran-audio-v1';
 
 const LS_PREFIX = 'hikmora_lib_';
 
+export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Sulafat';
+
 export interface LibraryPreferences {
   language: LibraryLanguage;
   showArabic: boolean;
@@ -39,6 +41,7 @@ export interface LibraryPreferences {
   showTranslation: boolean;
   fontSize: LibraryFontSize;
   selectedQari: string;
+  muftiVoice?: MuftiVoiceId;
 }
 
 export interface LibraryBookmarksState {
@@ -76,6 +79,7 @@ export const DEFAULT_LIBRARY_PREFS: LibraryPreferences = {
   showTranslation: true,
   fontSize: 'md',
   selectedQari: QARI_RECITERS[0].id,
+  muftiVoice: 'Charon',
 };
 
 const DEFAULT_BOOKMARKS: LibraryBookmarksState = {
@@ -229,18 +233,23 @@ async function idbClearStore(storeName: string): Promise<void> {
   });
 }
 
-function buildSeededHadithCollection(
-  cid: HadithCollectionId
-): CachedHadithCollection {
-  const entries = SEEDED_HADITH_ENTRIES.filter((h) => h.collectionId === cid);
+function deriveHadithSections(entries: HadithEntry[]): HadithSectionMeta[] {
   const sectionMap = new Map<string, HadithSectionMeta>();
   for (const h of entries) {
+    if (!h) continue;
     const secNum = h.sectionNumber || '1';
-    const title = h.bookName || h.category;
+    const title = h.bookName || h.category || `Book ${secNum}`;
     const prev = sectionMap.get(secNum);
     if (prev) prev.count += 1;
     else sectionMap.set(secNum, { sectionNumber: secNum, title, count: 1 });
   }
+  return Array.from(sectionMap.values());
+}
+
+function buildSeededHadithCollection(
+  cid: HadithCollectionId
+): CachedHadithCollection {
+  const entries = SEEDED_HADITH_ENTRIES.filter((h) => h.collectionId === cid);
   return {
     collectionId: cid,
     isFullDownload: false,
@@ -248,7 +257,7 @@ function buildSeededHadithCollection(
     cachedAt: '2026-01-01T00:00:00.000Z',
     sourceNote: `Pre-cached Offline Seed · ${HADITH_COLLECTION_META[cid].name}`,
     hasRegionalTranslation: true,
-    sections: Array.from(sectionMap.values()),
+    sections: deriveHadithSections(entries),
     entries,
   };
 }
@@ -277,7 +286,12 @@ export async function getCachedSurah(
   surahNumber: number
 ): Promise<CachedSurahData | null> {
   const cached = await idbGet<CachedSurahData>(STORE_QURAN, surahNumber);
-  if (cached) return cached;
+  if (cached) {
+    return {
+      ...cached,
+      verses: Array.isArray(cached.verses) ? cached.verses : [],
+    };
+  }
   return SEEDED_QURAN_CHAPTERS[surahNumber] ?? null;
 }
 
@@ -663,7 +677,22 @@ export async function getCachedHadithCollection(
     STORE_HADITH,
     collectionId
   );
-  if (cached && cached.entries.length > 0) return cached;
+  const entries = Array.isArray(cached?.entries) ? cached.entries : [];
+  if (cached && entries.length > 0) {
+    const hasValidSections = Array.isArray(cached.sections);
+    const sections = hasValidSections
+      ? cached.sections
+      : deriveHadithSections(entries);
+    const normalized: CachedHadithCollection = {
+      ...cached,
+      entries,
+      sections,
+    };
+    if (!hasValidSections) {
+      void idbPut(STORE_HADITH, normalized);
+    }
+    return normalized;
+  }
   return buildSeededHadithCollection(collectionId);
 }
 
@@ -832,7 +861,8 @@ export async function downloadHadithCollectionForOffline(
       });
     }
 
-    const sections: HadithSectionMeta[] = Object.entries(sectionsRecord)
+    const mergedEntries = [...seededForCol, ...remoteEntries];
+    const parsedSections: HadithSectionMeta[] = Object.entries(sectionsRecord)
       .filter(([secNum, title]) => Boolean(title) && secNum !== '0')
       .map(([secNum, title]) => ({
         sectionNumber: secNum,
@@ -840,6 +870,10 @@ export async function downloadHadithCollectionForOffline(
         count: sectionCounts.get(secNum) || 0,
       }))
       .filter((s) => s.count > 0);
+    const sections =
+      parsedSections.length > 0
+        ? parsedSections
+        : deriveHadithSections(mergedEntries);
 
     const merged: CachedHadithCollection = {
       collectionId,
@@ -847,9 +881,9 @@ export async function downloadHadithCollectionForOffline(
       offlineReady: true,
       cachedAt: new Date().toISOString(),
       hasRegionalTranslation: urdByNum.size > 0,
-      sourceNote: `Complete Offline Book · ${(seededForCol.length + remoteEntries.length).toLocaleString()} narrations (${sections.length || 1} Books)`,
+      sourceNote: `Complete Offline Book · ${mergedEntries.length.toLocaleString()} narrations (${sections.length || 1} Books)`,
       sections,
-      entries: [...seededForCol, ...remoteEntries],
+      entries: mergedEntries,
     };
 
     await idbPut(STORE_HADITH, merged);
@@ -1187,6 +1221,10 @@ export async function getLibraryPreferences(): Promise<LibraryPreferences> {
       typeof saved.showTranslation === 'boolean' ? saved.showTranslation : true,
     fontSize: saved.fontSize || 'md',
     selectedQari: saved.selectedQari || QARI_RECITERS[0].id,
+    muftiVoice:
+      saved.muftiVoice === 'Fenrir' || saved.muftiVoice === 'Sulafat'
+        ? saved.muftiVoice
+        : 'Charon',
   };
 }
 
@@ -1240,16 +1278,18 @@ export async function getLibraryStorageStats(): Promise<LibraryStorageStats> {
     getAudioCacheIndex(),
   ]);
 
-  const fullQuranReadyCount = surahs.filter((s) => !s.isPartialSeed).length;
-  const cachedHadithIds = hadiths
-    .filter((h) => h.isFullDownload)
+  const safeSurahs = Array.isArray(surahs) ? surahs : [];
+  const safeHadiths = Array.isArray(hadiths) ? hadiths : [];
+  const fullQuranReadyCount = safeSurahs.filter((s) => !s?.isPartialSeed).length;
+  const cachedHadithIds = safeHadiths
+    .filter((h) => Boolean(h?.isFullDownload))
     .map((h) => h.collectionId);
-  const hadithTotalNarrations = hadiths.reduce(
-    (sum, h) => sum + (h.entries?.length || 0),
+  const hadithTotalNarrations = safeHadiths.reduce(
+    (sum, h) => sum + (Array.isArray(h?.entries) ? h.entries.length : 0),
     0
   );
-  const cachedAudioSurahsCount = Object.values(audioIdx.byQari).reduce(
-    (sum, list) => sum + list.length,
+  const cachedAudioSurahsCount = Object.values(audioIdx?.byQari || {}).reduce(
+    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
     0
   );
 
@@ -1266,11 +1306,11 @@ export async function getLibraryStorageStats(): Promise<LibraryStorageStats> {
   }
 
   return {
-    cachedSurahCount: surahs.length,
+    cachedSurahCount: safeSurahs.length,
     fullQuranReadyCount,
     cachedHadithIds,
     hadithTotalNarrations,
-    extendedDuasCount: SEEDED_DUAS.length + extendedDuas.length,
+    extendedDuasCount: SEEDED_DUAS.length + (Array.isArray(extendedDuas) ? extendedDuas.length : 0),
     cachedAudioSurahsCount,
     estimatedUsageBytes,
     estimatedQuotaBytes,

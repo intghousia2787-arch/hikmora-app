@@ -30,7 +30,7 @@
         "familyCode": {
           "type": "string",
           "maxLength": 7,
-          "pattern": "^ILM-[A-Z0-9]{3}$"
+          "pattern": "^(HIK|ILM)-[A-Z0-9]{3}$"
         },
         "preferredLanguage": {
           "type": "string",
@@ -65,7 +65,7 @@
         "familyCode": {
           "type": "string",
           "maxLength": 7,
-          "pattern": "^ILM-[A-Z0-9]{3}$"
+          "pattern": "^(HIK|ILM)-[A-Z0-9]{3}$"
         },
         "parentUid": {
           "type": "string",
@@ -100,7 +100,7 @@
         "familyCode": {
           "type": "string",
           "maxLength": 7,
-          "pattern": "^ILM-[A-Z0-9]{3}$"
+          "pattern": "^(HIK|ILM)-[A-Z0-9]{3}$"
         },
         "parentUid": {
           "type": "string",
@@ -305,7 +305,13 @@
             "schedule_revised",
             "low_battery_alert",
             "safe_arrival",
-            "bonus_pass_granted"
+            "bonus_pass_granted",
+            "focus_distraction_alert",
+            "focus_session_completed",
+            "wallet_credited",
+            "wallet_spent",
+            "barakah_milestone",
+            "exam_plan_added"
           ]
         },
         "title": {
@@ -689,6 +695,81 @@
         "pingAcknowledged",
         "updatedAt"
       ]
+    },
+    "ToolkitState": {
+      "title": "ToolkitState",
+      "description": "Screen-time wallet balance, study-first lock toggles, and Family Barakah 7-day challenge progress.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "walletDateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "walletBalanceMinutes": { "type": "integer" },
+        "walletEarnedToday": { "type": "integer" },
+        "walletSpentToday": { "type": "integer" },
+        "dailyQuizCompleted": { "type": "boolean" },
+        "dailyAdhkarCompleted": { "type": "boolean" },
+        "manualUnlockOverride": { "type": "boolean" },
+        "lockVideoVault": { "type": "boolean" },
+        "lockRewardGames": { "type": "boolean" },
+        "lockParentSettings": { "type": "boolean" },
+        "barakahGoalTitle": { "type": "string", "maxLength": 120 },
+        "barakahChallengeType": { "type": "string", "enum": ["fajr_math", "sadaqah_jar", "quran_family", "custom"] },
+        "barakahCustomReward": { "type": "string", "maxLength": 120 },
+        "barakahDaysCompleted": { "type": "array", "description": "Bounded list of up to 7 completed YYYY-MM-DD date keys." },
+        "barakahBadges": { "type": "array", "description": "Bounded list of up to 10 earned geometric badge IDs." },
+        "barakahSadaqahCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid", "studentUid", "walletDateKey", "walletBalanceMinutes",
+        "walletEarnedToday", "walletSpentToday", "dailyQuizCompleted",
+        "dailyAdhkarCompleted", "manualUnlockOverride", "lockVideoVault",
+        "lockRewardGames", "lockParentSettings", "barakahGoalTitle",
+        "barakahChallengeType", "barakahCustomReward", "barakahDaysCompleted",
+        "barakahBadges", "barakahSadaqahCount", "updatedAt"
+      ]
+    },
+    "ApprovedVideo": {
+      "title": "ApprovedVideo",
+      "description": "Parent-whitelisted YouTube video for the Safe Video Vault.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtubeId": { "type": "string", "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]{11}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["STEM", "Islamic Story", "Parent Approved"] },
+        "durationLabel": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "studentUid", "actorUid", "youtubeId", "title", "category", "durationLabel", "createdAt"]
+    },
+    "ExamPlan": {
+      "title": "ExamPlan",
+      "description": "Exam countdown, Gemini Vision extracted syllabus revision plan, and 10-question quiz progress.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "examTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "examDateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "topics": { "type": "array", "description": "Bounded list of up to 10 extracted syllabus topics." },
+        "revisionDays": { "type": "array", "description": "Bounded list of 7 structured revision day summaries." },
+        "quizScore": { "type": "integer" },
+        "quizPassed": { "type": "boolean" },
+        "walletCredited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid", "studentUid", "actorUid", "subject", "examTitle",
+        "examDateKey", "topics", "revisionDays", "quizScore",
+        "quizPassed", "walletCredited", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -727,6 +808,18 @@
     "/families/{familyCode}/engagement/{docId}": {
       "schema": { "$ref": "#/entities/EngagementState" },
       "description": "Live Bonus Play Pass timer, battery telemetry, and calm parent voice pings."
+    },
+    "/families/{familyCode}/toolkit/{docId}": {
+      "schema": { "$ref": "#/entities/ToolkitState" },
+      "description": "Screen-Time Wallet, dual-gate module lock settings, and Family Barakah Challenge progress."
+    },
+    "/families/{familyCode}/approvedVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/ApprovedVideo" },
+      "description": "Parent-whitelisted YouTube videos for the Safe Video Vault."
+    },
+    "/families/{familyCode}/examPlans/{planId}": {
+      "schema": { "$ref": "#/entities/ExamPlan" },
+      "description": "Exam countdowns, Gemini Vision syllabus revision plans, and 10-question practice quiz state."
     }
   }
 }

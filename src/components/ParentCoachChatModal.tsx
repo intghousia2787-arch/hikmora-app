@@ -109,8 +109,8 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
       aria-label="Hikmora Parent Guidance Chat"
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="max-w-xl w-full bg-white rounded-3xl border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="px-6 py-4 bg-[#065F46] text-white flex items-center justify-between gap-3">
+      <div className="max-w-xl w-full bg-white dark:bg-[#064E3B] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/30 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div className="px-6 py-4 bg-[#065F46] dark:bg-[#042F2E] border-b border-transparent dark:border-[#F59E0B]/25 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <MessageSquare className="w-5 h-5 text-amber-300" />
             <div>
@@ -132,7 +132,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#FCFDFC]">
+        <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#FCFDFC] dark:bg-[#042F2E]">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -141,11 +141,11 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
               <div
                 className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                   m.role === 'user'
-                    ? 'bg-[#065F46] text-white'
-                    : 'bg-white border border-stone-200 text-slate-800'
+                    ? 'bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950'
+                    : 'bg-white dark:bg-[#064E3B] border border-stone-200 dark:border-[#F59E0B]/25 text-slate-800 dark:text-[#F8FAFC]'
                 }`}
               >
-                <div className="prose prose-sm max-w-none prose-p:my-1">
+                <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1">
                   <ReactMarkdown>{m.text}</ReactMarkdown>
                 </div>
               </div>
@@ -154,7 +154,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
 
           {sending && (
             <div className="flex justify-start">
-              <div className="rounded-2xl px-4 py-2.5 bg-emerald-50 border border-emerald-100 text-xs font-medium text-[#065F46]">
+              <div className="rounded-2xl px-4 py-2.5 bg-emerald-50 dark:bg-[#064E3B] border border-emerald-100 dark:border-[#F59E0B]/25 text-xs font-medium text-[#065F46] dark:text-[#F59E0B]">
                 Thinking thoughtfully...
               </div>
             </div>
@@ -167,7 +167,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
                   key={s}
                   type="button"
                   onClick={() => void sendMessage(s)}
-                  className="text-left text-xs px-3 py-2 rounded-xl bg-emerald-50/70 hover:bg-emerald-100 border border-emerald-200 text-[#065F46] font-medium"
+                  className="text-left text-xs px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-[#064E3B] hover:bg-emerald-100 dark:hover:bg-[#065F46] border border-emerald-200 dark:border-[#F59E0B]/30 text-[#065F46] dark:text-[#F8FAFC] font-medium"
                 >
                   {s}
                 </button>
@@ -182,10 +182,10 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
             e.preventDefault();
             void sendMessage(input);
           }}
-          className="p-4 border-t border-stone-200 bg-white space-y-2"
+          className="p-4 border-t border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#064E3B] space-y-2"
         >
           {errorMsg && (
-            <p className="text-xs text-red-700 bg-red-50 rounded-xl px-3 py-2">
+            <p className="text-xs text-red-700 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border border-transparent dark:border-red-500/40 rounded-xl px-3 py-2">
               {errorMsg}
             </p>
           )}
@@ -195,12 +195,12 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about exam revision, screen balance, or Islamic motivation..."
-              className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 text-sm focus:outline-none focus:border-[#065F46]"
+              className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              className="h-12 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm inline-flex items-center gap-2 disabled:opacity-40"
+              className="h-12 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm inline-flex items-center gap-2 disabled:opacity-40"
             >
               <Send className="w-4 h-4" />
               Send

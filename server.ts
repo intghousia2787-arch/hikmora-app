@@ -20,13 +20,14 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '18mb' }));
 
-function getGeminiClient(): GoogleGenAI {
+function getGeminiClient(apiVersion?: string): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
   return new GoogleGenAI({
     apiKey,
+    ...(apiVersion ? { apiVersion } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -119,6 +120,23 @@ function normalizeUploadedImage(
     mime = 'image/jpeg';
   }
   return { data: cleanData, mimeType: mime };
+}
+
+function normalizeUploadedAudioMime(mime?: string): string {
+  const clean = String(mime || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (
+    clean === 'audio/webm' ||
+    clean === 'audio/mp4' ||
+    clean === 'audio/ogg' ||
+    clean === 'audio/mpeg' ||
+    clean === 'audio/wav'
+  ) {
+    return clean;
+  }
+  return 'audio/webm';
 }
 
 // Resilient model fallback across Flash models on 503/429/transient errors
@@ -392,7 +410,7 @@ app.post('/api/homework/extract', async (req, res) => {
     if (hasAudio && audioBase64 && audioMimeType) {
       parts.push({
         inlineData: {
-          mimeType: audioMimeType.split(';')[0] || 'audio/webm',
+          mimeType: normalizeUploadedAudioMime(audioMimeType),
           data: audioBase64,
         },
       });
@@ -804,7 +822,8 @@ Output ONLY the spoken sentence(s), no markdown or quotes.`;
 
     let audioBase64: string | null = null;
     try {
-      const ttsRes = await ai.models.generateContent({
+      const ttsAi = getGeminiClient('v1beta');
+      const ttsRes = await ttsAi.models.generateContent({
         model: 'gemini-3.8-flash-lite-tts',
         contents: [
           {
@@ -860,6 +879,189 @@ Output ONLY the spoken sentence(s), no markdown or quotes.`;
   }
 });
 
+// --- Welcome Tutorial Multilingual Calm TTS (Sulafat / Achernar / Charon) ---
+const ALLOWED_TUTORIAL_VOICES = new Set(['Sulafat', 'Achernar', 'Charon']);
+
+app.post('/api/tutorial/tts', async (req, res) => {
+  const {
+    text,
+    language = 'en',
+    voiceName = 'Sulafat',
+  } = req.body as {
+    text?: string;
+    language?: string;
+    voiceName?: string;
+  };
+
+  const cleanText = String(text || '').trim().slice(0, 1500);
+  if (!cleanText) {
+    res.status(400).json({ error: 'Tutorial script text is required.' });
+    return;
+  }
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language)
+    ? language
+    : 'en';
+  const langName = LANGUAGE_LABELS[langCode] || 'English';
+  const safeVoice = ALLOWED_TUTORIAL_VOICES.has(voiceName)
+    ? voiceName
+    : 'Sulafat';
+
+  try {
+    const ai = getGeminiClient('v1beta');
+    const ttsRes = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: cleanText,
+              speechMetadata: {
+                style: `Calm, warm, unhurried, and respectful ${langName} delivery, gentle and reassuring for a student and parent learning app.`,
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: safeVoice },
+          },
+        },
+      },
+    });
+
+    const inlineAudio =
+      ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!inlineAudio) {
+      res.status(502).json({
+        error: 'Gemini TTS returned no audio payload.',
+        fallback: true,
+      });
+      return;
+    }
+
+    res.json({
+      audioBase64: inlineAudio,
+      mimeType: 'audio/wav',
+      voiceName: safeVoice,
+      language: langCode,
+    });
+  } catch (err) {
+    console.error('Tutorial TTS error:', err);
+    const msg = err instanceof Error ? err.message : 'Tutorial TTS failed.';
+    const isQuota =
+      msg.includes('429') ||
+      msg.includes('RESOURCE_EXHAUSTED') ||
+      msg.toLowerCase().includes('quota');
+    res.status(isQuota ? 429 : 502).json({
+      error: msg,
+      fallback: true,
+    });
+  }
+});
+
+// --- Maktabat al-Hikmah Mufti Voice TTS (Duas & Hadith) ---
+const ALLOWED_MUFTI_VOICES = new Set(['Charon', 'Fenrir', 'Sulafat', 'Achernar']);
+
+app.post('/api/library/mufti-tts', async (req, res) => {
+  const {
+    text,
+    arabicText = '',
+    kind = 'hadith',
+    language = 'en',
+    voiceName = 'Charon',
+  } = req.body as {
+    text?: string;
+    arabicText?: string;
+    kind?: 'hadith' | 'dua';
+    language?: string;
+    voiceName?: string;
+  };
+
+  const cleanText = String(text || '').trim().slice(0, 1500);
+  const cleanArabic = String(arabicText || '').trim().slice(0, 450);
+  if (!cleanText && !cleanArabic) {
+    res.status(400).json({ error: 'Text is required for Mufti voice recitation.' });
+    return;
+  }
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language)
+    ? language
+    : 'en';
+  const langName = LANGUAGE_LABELS[langCode] || 'English';
+  const safeVoice = ALLOWED_MUFTI_VOICES.has(voiceName) ? voiceName : 'Charon';
+
+  const combinedScript =
+    cleanArabic && cleanText && cleanArabic.length + cleanText.length + 6 <= 1600
+      ? `${cleanArabic}\n...\n${cleanText}`
+      : (cleanText || cleanArabic).slice(0, 1600);
+
+  const deliveryStyle =
+    kind === 'dua'
+      ? `Reverent, deep, serene, and heartfelt Islamic Mufti scholar voice reciting a sacred supplication gently with humble khushu, calm pauses, and clear ${langName} delivery.`
+      : `Dignified, warm, measured, and scholarly Islamic Mufti voice narrating prophetic Hadith wisdom calmly and respectfully in ${langName}, unhurried and clear for students and families.`;
+
+  try {
+    const ai = getGeminiClient('v1beta');
+    const ttsRes = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: combinedScript,
+              speechMetadata: {
+                style: deliveryStyle,
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: safeVoice },
+          },
+        },
+      },
+    });
+
+    const inlineAudio =
+      ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!inlineAudio) {
+      res.status(502).json({
+        error: 'Mufti voice returned no audio payload.',
+        fallback: true,
+      });
+      return;
+    }
+
+    res.json({
+      audioBase64: inlineAudio,
+      mimeType: 'audio/wav',
+      voiceName: safeVoice,
+      language: langCode,
+    });
+  } catch (err) {
+    console.error('Mufti TTS error:', err);
+    const msg = err instanceof Error ? err.message : 'Mufti TTS failed.';
+    const isQuota =
+      msg.includes('429') ||
+      msg.includes('RESOURCE_EXHAUSTED') ||
+      msg.toLowerCase().includes('quota');
+    res.status(isQuota ? 429 : 502).json({
+      error: msg,
+      fallback: true,
+    });
+  }
+});
+
 // --- Exam & Tuition Timetable Voice Extraction (Gemini 4 Hydrogen) ---
 app.post('/api/schedule/extract', async (req, res) => {
   try {
@@ -893,7 +1095,7 @@ app.post('/api/schedule/extract', async (req, res) => {
     if (audioBase64 && audioMimeType) {
       parts.push({
         inlineData: {
-          mimeType: audioMimeType,
+          mimeType: normalizeUploadedAudioMime(audioMimeType),
           data: audioBase64,
         },
       });
@@ -935,7 +1137,7 @@ Extract and return clean JSON:
       },
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim()) as {
+    const parsed = JSON.parse(stripJsonFences(response.text || '{}')) as {
       title?: string;
       subject?: string;
       category?: string;
@@ -976,12 +1178,11 @@ Extract and return clean JSON:
     });
   } catch (err) {
     console.error('Schedule extraction error:', err);
-    res.status(500).json({
-      error:
-        err instanceof Error
-          ? err.message
-          : 'Unable to extract exam or tuition schedule right now.',
-    });
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to extract exam or tuition schedule right now.'
+    );
+    res.status(status).json({ error: message });
   }
 });
 
@@ -1398,6 +1599,406 @@ app.get('/api/library/hisn-duas', async (_req, res) => {
         err instanceof Error
           ? err.message
           : 'Unable to sync extended Hisn al-Muslim collection.',
+    });
+  }
+});
+
+// --- Exam Countdown & Photo Syllabus Checker (Gemini 4 Hydrogen Vision -> 7-Day Plan + 10-Q Quiz) ---
+function sanitizeQuizQuestions(
+  rawList: unknown,
+  fallbackConcept: string
+): Array<{
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  concept: string;
+  explanation: string;
+}> {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .slice(0, 10)
+    .map((item, idx) => {
+      const q = (item || {}) as Record<string, unknown>;
+      const opts = Array.isArray(q.options)
+        ? q.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 4)
+        : [];
+      while (opts.length < 4) {
+        opts.push(`Option ${opts.length + 1}`);
+      }
+      const rawIdx = Number(q.correctIndex);
+      const correctIndex =
+        Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < 4 ? rawIdx : 0;
+      return {
+        id: `eq_${idx + 1}`,
+        question: String(q.question || `Question ${idx + 1}`).trim(),
+        options: opts,
+        correctIndex,
+        concept: String(q.concept || fallbackConcept).trim().slice(0, 100),
+        explanation: String(
+          q.explanation || 'Review the core formula and definition carefully.'
+        ).trim(),
+      };
+    })
+    .filter((q) => q.question.length > 0);
+}
+
+app.post('/api/exam/plan-from-photo', async (req, res) => {
+  try {
+    const {
+      imageBase64,
+      imageMimeType,
+      subject = 'Math & Science',
+      examTitle = '',
+      studentClass = 'Class 8',
+      examDateKey = '',
+    } = req.body as {
+      imageBase64?: string;
+      imageMimeType?: string;
+      subject?: string;
+      examTitle?: string;
+      studentClass?: string;
+      examDateKey?: string;
+    };
+
+    const normalizedImage = normalizeUploadedImage(imageBase64, imageMimeType);
+    if (!normalizedImage && !examTitle.trim()) {
+      res.status(400).json({
+        error: 'Please upload a syllabus/textbook photo or enter an exam title.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    if (normalizedImage) {
+      parts.push({
+        inlineData: {
+          mimeType: normalizedImage.mimeType,
+          data: normalizedImage.data,
+        },
+      });
+    }
+
+    parts.push({
+      text: `You are an expert Classes 6-12 academic planner inside Hikmora.
+Student Grade Level: ${studentClass}
+Subject Hint: ${subject}
+Exam Title Hint: ${examTitle || 'Upcoming School Exam'}
+Exam Date: ${examDateKey || 'Next week'}
+
+${
+  normalizedImage
+    ? 'Inspect the uploaded syllabus or textbook page photo carefully. Extract the real chapters, headings, formulas, or sub-topics visible in the image.'
+    : `Create a revision blueprint for ${examTitle} in ${subject} at ${studentClass} level.`
+}
+
+Return clean JSON with:
+1. "subject": concise subject name (max 60 chars).
+2. "examTitle": clear exam title (max 120 chars).
+3. "topics": 4 to 8 extracted topic titles (each max 100 chars).
+4. "revisionDays": exactly 7 actionable daily study steps formatted as "Day 1 · <Focus>: <Concrete task>", "Day 2 · ...", ..., "Day 7 · <Mock Test & Weak Spot Review>" (each max 220 chars).
+5. "questions": exactly 10 multiple-choice practice questions appropriate for ${studentClass} covering these extracted topics. Each question must have "question", "options" (4 choices), "correctIndex" (0-3), "concept" (topic name), and "explanation" (1-2 helpful sentences).`,
+    });
+
+    const response = await generateWithFlashFallback(
+      ai,
+      {
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              examTitle: { type: Type.STRING },
+              topics: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              revisionDays: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    concept: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
+                },
+              },
+            },
+            required: ['subject', 'examTitle', 'topics', 'revisionDays', 'questions'],
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      },
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
+
+    const parsed = JSON.parse(stripJsonFences(response.text || '{}')) as {
+      subject?: string;
+      examTitle?: string;
+      topics?: string[];
+      revisionDays?: string[];
+      questions?: unknown;
+    };
+
+    const safeSubject = (parsed.subject || subject || 'General').trim().slice(0, 80);
+    const safeTitle = (parsed.examTitle || examTitle || `${safeSubject} Exam`).trim().slice(0, 140);
+    const topics = Array.isArray(parsed.topics)
+      ? parsed.topics.map((t) => String(t).trim().slice(0, 115)).filter(Boolean).slice(0, 10)
+      : [safeTitle];
+    const revisionDays = Array.isArray(parsed.revisionDays)
+      ? parsed.revisionDays.map((d) => String(d).trim().slice(0, 250)).filter(Boolean).slice(0, 7)
+      : [];
+    const questions = sanitizeQuizQuestions(parsed.questions, safeSubject);
+
+    if (topics.length === 0 || revisionDays.length === 0 || questions.length === 0) {
+      throw new Error('Could not extract a complete revision plan from this image. Try a clearer photo.');
+    }
+
+    res.json({
+      subject: safeSubject,
+      examTitle: safeTitle,
+      topics,
+      revisionDays,
+      questions,
+    });
+  } catch (err) {
+    console.error('Exam plan-from-photo error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to analyze the syllabus photo right now.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// --- 10-Question Practice Quiz Generator (Exam Plans & Daily Math/Science Reward Quiz) ---
+app.post('/api/exam/quiz', async (req, res) => {
+  try {
+    const {
+      subject = 'Math & Science',
+      studentClass = 'Class 8',
+      topics = [],
+      mode = 'exam',
+    } = req.body as {
+      subject?: string;
+      studentClass?: string;
+      topics?: string[];
+      mode?: 'exam' | 'daily_practice';
+    };
+
+    const ai = getGeminiClient();
+    const safeTopics = Array.isArray(topics) && topics.length > 0
+      ? topics.slice(0, 10).join(', ')
+      : mode === 'daily_practice'
+        ? 'Algebra, Fractions, Ratios, Force & Motion, Cell Biology, Chemical Reactions'
+        : subject;
+
+    const prompt = `Create exactly 10 engaging, grade-appropriate multiple-choice questions for a ${studentClass} student in Hikmora.
+Subject: ${subject}
+Focus Topics: ${safeTopics}
+
+Rules:
+- Exactly 10 distinct questions testing real understanding (not trick wording).
+- Each question must have 4 options, correctIndex (0-3), concept tag, and a concise encouraging explanation.
+- Output clean JSON.`;
+
+    const response = await generateWithFlashFallback(
+      ai,
+      {
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    concept: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      },
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
+
+    const parsed = JSON.parse(stripJsonFences(response.text || '{}')) as {
+      questions?: unknown;
+    };
+    const questions = sanitizeQuizQuestions(parsed.questions, subject);
+    if (questions.length < 4) {
+      throw new Error('Could not generate enough practice questions.');
+    }
+    res.json({ questions });
+  } catch (err) {
+    console.error('Practice quiz error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to generate practice quiz right now.'
+    );
+    res.status(status).json({ error: message });
+  }
+});
+
+// --- Weekly "Sunday Report Card" Script & Calm Sulafat Audio Summary ---
+app.post('/api/report/sunday-summary', async (req, res) => {
+  const {
+    language = 'en',
+    parentName = 'Parent',
+    studentName = 'your child',
+    studentClass = 'Class 8',
+    topicsMastered = [],
+    weakChapters = [],
+    salahStreakDays = 0,
+    prayersLoggedWeek = 0,
+    focusHoursWeek = 0,
+    distractionAlertsCount = 0,
+    barakahDaysCount = 0,
+  } = req.body as {
+    language?: string;
+    parentName?: string;
+    studentName?: string;
+    studentClass?: string;
+    topicsMastered?: string[];
+    weakChapters?: string[];
+    salahStreakDays?: number;
+    prayersLoggedWeek?: number;
+    focusHoursWeek?: number;
+    distractionAlertsCount?: number;
+    barakahDaysCount?: number;
+  };
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language) ? language : 'en';
+  const langName = LANGUAGE_LABELS[langCode] || 'English';
+
+  const masteredStr = topicsMastered.length ? topicsMastered.slice(0, 4).join(', ') : 'Core daily lessons';
+  const weakStr = weakChapters.length ? weakChapters.slice(0, 3).join(', ') : 'None flagged';
+
+  const buildLocalizedFallback = (): string => {
+    if (langCode === 'te') {
+      return `అస్సలాము అలైకుమ్ ${parentName} గారు! ${studentName} కోసం వారపు ఆదివారం నివేదిక ఇదిగో: ఈ వారం ${focusHoursWeek} గంటల ఫోకస్ స్టడీ పూర్తి చేసి, ${masteredStr} అంశాలలో పురోగతి సాధించారు. ${weakChapters.length ? `పునశ్చరణ అవసరమైనవి: ${weakStr}.` : ''} ${salahStreakDays} రోజుల సలాహ్ మరియు బరకా స్ట్రీక్, మొత్తం ${prayersLoggedWeek} నమాజులు నమోదయ్యాయి. ట్యాబ్ మారిన హెచ్చరికలు: ${distractionAlertsCount}. అల్లాహ్ వారికి ఇల్మ్ మరియు బరకాను పెంచుగాక.`;
+    }
+    if (langCode === 'ur') {
+      return `السلام علیکم ${parentName}! ${studentName} کی ہفتہ وار سنڈے رپورٹ پیش ہے: اس ہفتے ${focusHoursWeek} گھنٹے فوکس اسٹڈی مکمل ہوئی اور ${masteredStr} میں شاندار پیش رفت ہوئی۔ ${weakChapters.length ? `دہرائی کے لیے توجہ طلب ابواب: ${weakStr}۔` : ''} ${salahStreakDays} دن کا نماز و برکہ تسلسل اور ${prayersLoggedWeek} نمازیں ریکارڈ ہوئیں، جبکہ توجہ ہٹنے کے ${distractionAlertsCount} الرٹ ملے۔ اللہ علم و عمل میں برکت عطا فرمائے۔`;
+    }
+    if (langCode === 'hi') {
+      return `अस्सलामु अलैकुम ${parentName}! ${studentName} की साप्ताहिक संडे रिपोर्ट प्रस्तुत है: इस सप्ताह ${focusHoursWeek} घंटे फोकस पढ़ाई हुई और ${masteredStr} में अच्छी प्रगति रही। ${weakChapters.length ? `दोहराने योग्य अध्याय: ${weakStr}।` : ''} ${salahStreakDays} दिनों की नमाज़ व बरका स्ट्रीक और ${prayersLoggedWeek} नमाज़ें दर्ज हुईं, तथा ${distractionAlertsCount} टैब-स्विच अलर्ट आए। अल्लाह उनके ज्ञान में बरकत दे।`;
+    }
+    return `Assalamu Alaikum ${parentName}! Here is ${studentName}'s Weekly Sunday Report Card for ${studentClass}. This week, ${studentName} completed ${focusHoursWeek} hours of guided focus study and made strong progress in ${masteredStr}. ${weakChapters.length ? `Chapters needing gentle revision this week include ${weakStr}.` : 'No weak chapters were flagged this week.'} MashaAllah, they maintained a ${salahStreakDays}-day Salah and Barakah streak with ${prayersLoggedWeek} prayers logged and ${barakahDaysCount} family challenge days checked. Tab-switch distraction alerts recorded: ${distractionAlertsCount}. May Allah place barakah in their effort and excellence.`;
+  };
+
+  let script = buildLocalizedFallback();
+
+  try {
+    const ai = getGeminiClient();
+    const prompt = `Write a warm, respectful, clear ~60-second spoken Weekly Sunday Report Card summary (~130-155 words) in ${langName} for parent "${parentName}" about "${studentName}" (${studentClass}).
+Always begin with "Assalamu Alaikum" in ${langName}'s natural script.
+Include all 5 weekly stats clearly:
+- Topics mastered: ${masteredStr}
+- Weak chapters needing revision: ${weakStr}
+- Salah & Barakah streak: ${salahStreakDays} days (${prayersLoggedWeek} prayers logged, ${barakahDaysCount}/7 family challenge days)
+- Guided Focus study time: ${focusHoursWeek} hours
+- Tab-switch distraction alerts: ${distractionAlertsCount}
+
+Output ONLY the spoken monologue text, no markdown, bullets, or quotes.`;
+
+    try {
+      const textRes = await generateWithFlashFallback(
+        ai,
+        {
+          contents: prompt,
+          config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+        },
+        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+      );
+      if (textRes.text?.trim()) {
+        script = textRes.text.trim().replace(/^["']|["']$/g, '');
+      }
+    } catch {
+      // Keep clean localized template fallback
+    }
+
+    let audioBase64: string | null = null;
+    try {
+      const ttsAi = getGeminiClient('v1beta');
+      const ttsRes = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: script,
+                speechMetadata: {
+                  style: `Calm, warm, unhurried, and respectful ${langName} Sunday parent report narration, soothing and encouraging.`,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Sulafat' },
+            },
+          },
+        },
+      });
+      const inlineAudio =
+        ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (inlineAudio) {
+        audioBase64 = inlineAudio;
+      }
+    } catch (ttsErr) {
+      console.error('Sunday Report TTS fallback to Web Speech API:', ttsErr);
+    }
+
+    res.json({
+      script,
+      audioBase64,
+      mimeType: audioBase64 ? 'audio/wav' : null,
+      language: langCode,
+    });
+  } catch {
+    res.json({
+      script,
+      audioBase64: null,
+      mimeType: null,
+      language: langCode,
     });
   }
 });

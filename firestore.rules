@@ -79,6 +79,30 @@ service cloud.firestore {
         && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 120));
     }
 
+    function isValidShortDateList(list) {
+      return list is list
+        && list.size() <= 7
+        && (list.size() == 0 || (list[0] is string && list[0].size() == 10 && list[0].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidBadgeList(list) {
+      return list is list
+        && list.size() <= 10
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 40));
+    }
+
+    function isValidTopicsList(list) {
+      return list is list
+        && list.size() <= 10
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 120));
+    }
+
+    function isValidRevisionDaysList(list) {
+      return list is list
+        && list.size() <= 7
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 260));
+    }
+
     function isValidFamily(data, familyCode) {
       return data.keys().hasAll([
           'familyCode', 'parentUid', 'parentName', 'parentLanguage', 'pinHash',
@@ -157,7 +181,9 @@ service cloud.firestore {
           'prayer_completed', 'study_session', 'sos_triggered', 'sos_resolved', 'location_checkin',
           'homework_assigned', 'homework_quiz_passed', 'homework_quiz_failed', 'homework_manual_unlock',
           'teachback_recorded', 'schedule_added', 'schedule_revised',
-          'low_battery_alert', 'safe_arrival', 'bonus_pass_granted'
+          'low_battery_alert', 'safe_arrival', 'bonus_pass_granted',
+          'focus_distraction_alert', 'focus_session_completed', 'wallet_credited',
+          'wallet_spent', 'barakah_milestone', 'exam_plan_added'
         ]
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.detail is string && data.detail.size() <= 300
@@ -286,6 +312,89 @@ service cloud.firestore {
         && data.pingMessage is string && data.pingMessage.size() <= 260
         && data.pingCreatedAt is string && data.pingCreatedAt.size() <= 40
         && data.pingAcknowledged is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidToolkitState(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'walletDateKey', 'walletBalanceMinutes',
+          'walletEarnedToday', 'walletSpentToday', 'dailyQuizCompleted',
+          'dailyAdhkarCompleted', 'manualUnlockOverride', 'lockVideoVault',
+          'lockRewardGames', 'lockParentSettings', 'barakahGoalTitle',
+          'barakahChallengeType', 'barakahCustomReward', 'barakahDaysCompleted',
+          'barakahBadges', 'barakahSadaqahCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'walletDateKey', 'walletBalanceMinutes',
+          'walletEarnedToday', 'walletSpentToday', 'dailyQuizCompleted',
+          'dailyAdhkarCompleted', 'manualUnlockOverride', 'lockVideoVault',
+          'lockRewardGames', 'lockParentSettings', 'barakahGoalTitle',
+          'barakahChallengeType', 'barakahCustomReward', 'barakahDaysCompleted',
+          'barakahBadges', 'barakahSadaqahCount', 'updatedAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.walletDateKey is string && data.walletDateKey.size() == 10 && data.walletDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.walletBalanceMinutes is int && data.walletBalanceMinutes >= 0 && data.walletBalanceMinutes <= 600
+        && data.walletEarnedToday is int && data.walletEarnedToday >= 0 && data.walletEarnedToday <= 600
+        && data.walletSpentToday is int && data.walletSpentToday >= 0 && data.walletSpentToday <= 600
+        && data.dailyQuizCompleted is bool
+        && data.dailyAdhkarCompleted is bool
+        && data.manualUnlockOverride is bool
+        && data.lockVideoVault is bool
+        && data.lockRewardGames is bool
+        && data.lockParentSettings is bool
+        && data.barakahGoalTitle is string && data.barakahGoalTitle.size() >= 1 && data.barakahGoalTitle.size() <= 120
+        && data.barakahChallengeType in ['fajr_math', 'sadaqah_jar', 'quran_family', 'custom']
+        && data.barakahCustomReward is string && data.barakahCustomReward.size() <= 120
+        && isValidShortDateList(data.barakahDaysCompleted)
+        && isValidBadgeList(data.barakahBadges)
+        && data.barakahSadaqahCount is int && data.barakahSadaqahCount >= 0 && data.barakahSadaqahCount <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApprovedVideo(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'youtubeId',
+          'title', 'category', 'durationLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'youtubeId',
+          'title', 'category', 'durationLabel', 'createdAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.youtubeId is string && data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['STEM', 'Islamic Story', 'Parent Approved']
+        && data.durationLabel is string && data.durationLabel.size() <= 24
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExamPlan(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'subject', 'examTitle',
+          'examDateKey', 'topics', 'revisionDays', 'quizScore',
+          'quizPassed', 'walletCredited', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'subject', 'examTitle',
+          'examDateKey', 'topics', 'revisionDays', 'quizScore',
+          'quizPassed', 'walletCredited', 'createdAt', 'updatedAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.examTitle is string && data.examTitle.size() >= 1 && data.examTitle.size() <= 140
+        && data.examDateKey is string && data.examDateKey.size() == 10 && data.examDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidTopicsList(data.topics)
+        && isValidRevisionDaysList(data.revisionDays)
+        && data.quizScore is int && data.quizScore >= -1 && data.quizScore <= 100
+        && data.quizPassed is bool
+        && data.walletCredited is bool
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -690,7 +799,6 @@ service cloud.firestore {
           && incoming().studentUid == existing().studentUid
           && incoming().updatedAt == request.time
           && (
-            // Parent grants or updates Bonus Play Pass or acknowledges voice pings
             (
               existing().parentUid == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -701,7 +809,6 @@ service cloud.firestore {
               ])
             )
             ||
-            // Student updates battery telemetry or triggers low-battery / safe-arrival ping (cannot grant own bonus pass!)
             (
               existing().studentUid == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -711,6 +818,150 @@ service cloud.firestore {
               ])
             )
           );
+      }
+
+      // --- Subcollection: /families/{familyCode}/toolkit/{docId} (docId == 'state') ---
+      match /toolkit/{docId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && docId == 'state'
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if false;
+        allow delete: if false;
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'state'
+          && isValidToolkitState(incoming())
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || (
+              get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+              && incoming().manualUnlockOverride == false
+              && incoming().lockVideoVault == true
+              && incoming().lockRewardGames == true
+              && incoming().lockParentSettings == true
+            )
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'state'
+          && isValidToolkitState(incoming())
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Parent manages locks, PIN override, wallet, or Barakah family goals
+            (
+              existing().parentUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'walletDateKey', 'walletBalanceMinutes', 'walletEarnedToday', 'walletSpentToday',
+                'dailyQuizCompleted', 'dailyAdhkarCompleted', 'manualUnlockOverride',
+                'lockVideoVault', 'lockRewardGames', 'lockParentSettings',
+                'barakahGoalTitle', 'barakahChallengeType', 'barakahCustomReward',
+                'barakahDaysCompleted', 'barakahBadges', 'barakahSadaqahCount', 'updatedAt'
+              ])
+            )
+            ||
+            // Action 2: Student credits/spends earned wallet minutes or updates Barakah streak/sadaqah progress (cannot modify locks or manual override unless client already verified Parent PIN on shared device? Wait: shared device uses parentUid!)
+            (
+              existing().studentUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'walletDateKey', 'walletBalanceMinutes', 'walletEarnedToday', 'walletSpentToday',
+                'dailyQuizCompleted', 'dailyAdhkarCompleted',
+                'barakahDaysCompleted', 'barakahBadges', 'barakahSadaqahCount', 'updatedAt'
+              ])
+            )
+          );
+      }
+
+      // --- Subcollection: /families/{familyCode}/approvedVideos/{videoId} ---
+      match /approvedVideos/{videoId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(videoId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(videoId)
+          && isValidApprovedVideo(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(videoId)
+          && existing().parentUid == request.auth.uid;
+      }
+
+      // --- Subcollection: /families/{familyCode}/examPlans/{planId} ---
+      match /examPlans/{planId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(planId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(planId)
+          && isValidExamPlan(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(planId)
+          && isValidExamPlan(incoming())
+          && (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid)
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'quizScore', 'quizPassed', 'walletCredited', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(planId)
+          && (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid);
       }
     }
   }

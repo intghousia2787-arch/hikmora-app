@@ -29,33 +29,33 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${appName} is paused`}
-      className="fixed inset-0 z-50 bg-[#065F46] text-white flex items-center justify-center p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#065F46] dark:bg-[#042F2E]/95 text-white flex items-center justify-center p-6 overflow-y-auto"
     >
-      <div className="max-w-lg w-full bg-white text-slate-900 rounded-3xl p-7 sm:p-9 shadow-2xl relative space-y-6">
+      <div className="max-w-lg w-full bg-white dark:bg-[#064E3B] border border-transparent dark:border-[#F59E0B]/30 text-slate-900 dark:text-[#F8FAFC] rounded-3xl p-7 sm:p-9 shadow-2xl relative space-y-6">
         <button
           type="button"
           onClick={onClose}
           aria-label="Close app lock screen"
-          className="absolute top-4 right-4 w-11 h-11 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-stone-100 flex items-center justify-center"
+          className="absolute top-4 right-4 w-11 h-11 rounded-xl text-slate-400 dark:text-emerald-200 hover:text-slate-800 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#042F2E] flex items-center justify-center"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="text-center space-y-3 pt-2">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#065F46] mx-auto flex items-center justify-center">
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-[#042F2E] text-[#065F46] dark:text-[#F59E0B] mx-auto flex items-center justify-center">
             <Lock className="w-8 h-8" />
           </div>
-          <p className="text-xs font-semibold text-[#D97706]">
+          <p className="text-xs font-semibold text-[#D97706] dark:text-[#F59E0B]">
             {appName} · LOCKED — HOMEWORK PENDING
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-slate-900 [text-wrap:balance]">
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-slate-900 dark:text-[#F8FAFC] [text-wrap:balance]">
             Entertainment &amp; Play Store are paused until you complete today’s
             work!
           </h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <p className="text-sm text-slate-600 dark:text-emerald-100/85 leading-relaxed">
             Hikmora keeps your AI Study Tutor, phone calls, and Emergency SOS
             open while you finish{' '}
-            <strong className="text-slate-900">
+            <strong className="text-slate-900 dark:text-[#F8FAFC]">
               {family.homeworkSubject}: {family.homeworkTopic}
             </strong>
             .
@@ -66,9 +66,9 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
           <button
             type="button"
             onClick={onGoToTutor}
-            className="w-full py-3.5 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px]"
+            className="w-full py-3.5 px-5 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#042F2E] dark:hover:bg-[#042F2E]/80 dark:border dark:border-[#F59E0B]/30 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px]"
           >
-            <BookOpen className="w-4 h-4" />
+            <BookOpen className="w-4 h-4 dark:text-[#F59E0B]" />
             Study with “Assalamu Alaikum” AI Tutor
           </button>
 
@@ -87,9 +87,9 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
           <button
             type="button"
             onClick={onRequestParentUnlock}
-            className="w-full py-3 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-medium text-xs inline-flex items-center justify-center gap-2 min-h-[44px]"
+            className="w-full py-3 px-4 rounded-xl bg-stone-100 dark:bg-[#042F2E] hover:bg-stone-200 dark:hover:bg-[#042F2E]/80 text-slate-700 dark:text-emerald-100 font-medium text-xs inline-flex items-center justify-center gap-2 min-h-[44px]"
           >
-            <KeyRound className="w-4 h-4" />
+            <KeyRound className="w-4 h-4 dark:text-[#F59E0B]" />
             Manual Unlock (Requires 4-Digit Parent PIN)
           </button>
         </div>

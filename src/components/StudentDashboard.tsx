@@ -29,6 +29,14 @@ import {
   ShoppingBag,
   X,
 } from 'lucide-react';
+import { CURATED_SAFE_VIDEOS } from '../data/safeVideos';
+import {
+  BLOCKED_VIDEO_CALM_MESSAGE,
+  createContentAlertObject,
+  evaluateContentGuard,
+  saveLocalContentAlert,
+  triggerBrowserAlertNotification,
+} from '../lib/contentAlerts';
 import {
   addStudyMinutes,
   creditWalletMinutes,
@@ -38,6 +46,7 @@ import {
   markScheduleRevised,
   reportBatteryAndArrivalPing,
   resolveSosEmergency,
+  saveContentAlertToFirestore,
   saveTutorExchange,
   shareCheckInLocation,
   triggerSosEmergency,
@@ -82,7 +91,7 @@ import { SalahPauseOverlay } from './SalahPauseOverlay';
 import { ScreenTimeWalletCard } from './ScreenTimeWalletCard';
 import { SosEmergencyOverlay } from './SosEmergencyOverlay';
 import { TeachBackRecorder } from './TeachBackRecorder';
-import { AppGuideButton } from './WelcomeTutorialModal';
+import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 import { ThemeToggleButton } from '../lib/theme';
 
 interface BatteryManagerLike extends EventTarget {
@@ -207,6 +216,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
   const [batteryCharging, setBatteryCharging] = useState(false);
   const [simulatingPing, setSimulatingPing] = useState(false);
+  const [tabDistractionBanner, setTabDistractionBanner] = useState('');
   const lowBatteryPingedRef = useRef(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -380,6 +390,90 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [tutorMessages.length, askingTutor]);
 
+  // Study-Tab & Reels Distraction Monitor (>15s away during Study Lock or Safe Video Vault)
+  const shouldMonitorTabSwitch = isEffectivelyLocked || activeView === 'videos';
+  const activeViewRef = useRef(activeView);
+  activeViewRef.current = activeView;
+
+  useEffect(() => {
+    if (!shouldMonitorTabSwitch) return;
+
+    let awayStartedAt: number | null = null;
+    let awayLoggedForEpisode = false;
+    let awayTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const recordLeftStudyTabAlert = () => {
+      if (awayLoggedForEpisode) return;
+      awayLoggedForEpisode = true;
+      const inVideoVault = activeViewRef.current === 'videos';
+      const currentFam = familyRef.current;
+      const alertObj = createContentAlertObject({
+        family: currentFam,
+        actorUid,
+        alertType: 'Left Study Tab',
+        queryOrTitle: inVideoVault
+          ? 'Left Safe Video Vault tab for >15 seconds'
+          : 'Left Study Lock screen for >15 seconds',
+        source: inVideoVault ? 'Safe Video Vault' : 'Study Lock',
+        reason:
+          'Browser tab was switched or minimized for more than 15 seconds during an active study session.',
+      });
+      saveLocalContentAlert(currentFam.familyCode, alertObj);
+      triggerBrowserAlertNotification(
+        alertObj,
+        currentFam.parentLanguage || 'en'
+      );
+      void saveContentAlertToFirestore(currentFam, actorUid, alertObj);
+      setTabDistractionBanner(
+        'Study focus reminder: You left the study screen for more than 15 seconds. Your parent has been notified.'
+      );
+    };
+
+    const handleLeave = () => {
+      if (awayStartedAt === null) {
+        awayStartedAt = Date.now();
+        awayLoggedForEpisode = false;
+        awayTimer = setTimeout(() => {
+          recordLeftStudyTabAlert();
+        }, 15200);
+      }
+    };
+
+    const handleReturn = () => {
+      if (awayTimer) {
+        clearTimeout(awayTimer);
+        awayTimer = null;
+      }
+      if (awayStartedAt !== null && Date.now() - awayStartedAt >= 15000) {
+        recordLeftStudyTabAlert();
+      }
+      awayStartedAt = null;
+      awayLoggedForEpisode = false;
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleLeave();
+      } else {
+        handleReturn();
+      }
+    };
+
+    const onBlur = () => handleLeave();
+    const onFocus = () => handleReturn();
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      if (awayTimer) clearTimeout(awayTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [shouldMonitorTabSwitch, actorUid]);
+
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -397,13 +491,54 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     }
   };
 
-  const handleAskTutor = async (e?: React.FormEvent, overrideText?: string) => {
+  const approvedYoutubeIds = useMemo(() => {
+    const customIds = approvedVideos.map((v) => v.youtubeId);
+    const curatedIds = CURATED_SAFE_VIDEOS.map((v) => v.youtubeId);
+    return [...customIds, ...curatedIds];
+  }, [approvedVideos]);
+
+  const handleAskTutor = async (
+    e?: React.FormEvent,
+    overrideText?: string,
+    overrideSubject?: string
+  ) => {
     e?.preventDefault();
     const q = (overrideText ?? doubtText).trim();
     if (!q && !imageBase64) return;
+    const activeSubject = overrideSubject || selectedSubject;
 
     setAskingTutor(true);
     setTutorError('');
+
+    // Content Guard on student-typed questions / pasted URLs before hitting AI Tutor
+    if (!overrideText && q) {
+      const verdict = await evaluateContentGuard({
+        queryOrUrl: q,
+        context: 'AI Tutor',
+        approvedYoutubeIds,
+        studentClass: family.studentClass || 'Class 8',
+      });
+      if (!verdict.approved && verdict.alertType !== 'safe') {
+        const alertObj = createContentAlertObject({
+          family,
+          actorUid,
+          alertType: verdict.alertType,
+          queryOrTitle: q,
+          source: 'AI Tutor',
+          reason: verdict.reason,
+        });
+        saveLocalContentAlert(family.familyCode, alertObj);
+        triggerBrowserAlertNotification(
+          alertObj,
+          family.parentLanguage || 'en'
+        );
+        void saveContentAlertToFirestore(family, actorUid, alertObj);
+        setTutorError(BLOCKED_VIDEO_CALM_MESSAGE);
+        setAskingTutor(false);
+        return;
+      }
+    }
+
     if (!studyTimerActive) setStudyTimerActive(true);
 
     try {
@@ -412,7 +547,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: q,
-          subject: selectedSubject,
+          subject: activeSubject,
           studentName,
           studentClass: family.studentClass || 'Class 8',
           imageBase64: imageBase64 || undefined,
@@ -434,14 +569,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       await saveTutorExchange(
         family,
         actorUid,
-        selectedSubject,
+        activeSubject,
         q || 'Uploaded homework question photo',
         Boolean(imageBase64),
         data.reply
       );
 
       // Automatically credit +2 active study minutes per completed tutor turn so Parent Hub updates live
-      await addStudyMinutes(family, actorUid, 2, selectedSubject);
+      await addStudyMinutes(family, actorUid, 2, activeSubject);
 
       setDoubtText('');
       setImagePreview(null);
@@ -610,12 +745,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const handleReviewWeakTopics = (weakTopics: string[]) => {
     setShowQuizModal(false);
-    const topicPrompt = `Please help me step-by-step understand these weak topics from my homework quiz (${family.homeworkSubject}: ${family.homeworkTopic}): ${weakTopics.join(', ')}`;
-    setSelectedSubject(family.homeworkSubject || 'Science');
+    const subj = family.homeworkSubject || 'Science';
+    const topicPrompt = `Please help me step-by-step understand these weak topics from my homework quiz (${subj}: ${family.homeworkTopic}): ${weakTopics.join(', ')}`;
+    setSelectedSubject(subj);
     setDoubtText(topicPrompt);
     tutorSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
     setTimeout(() => {
-      void handleAskTutor(undefined, topicPrompt);
+      void handleAskTutor(undefined, topicPrompt, subj);
     }, 250);
   };
 
@@ -696,7 +832,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           {/* Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
-            <AppGuideButton compactOnMobile />
+            <TutorialVideoHeaderLink />
             <ThemeToggleButton />
             <button
               type="button"
@@ -753,6 +889,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {tabDistractionBanner && (
+          <div
+            role="status"
+            className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-[#F59E0B]/40 flex items-center justify-between gap-3 text-xs font-medium text-amber-950 dark:text-amber-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B] shrink-0" />
+              <span>{tabDistractionBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTabDistractionBanner('')}
+              className="underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {activeView === 'library' ? (
           <IslamicLibraryView
             defaultLanguage={family.parentLanguage || 'en'}
@@ -898,10 +1052,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const prompt = `Assalamu Alaikum! Please teach me today's parent-assigned homework step-by-step: ${family.homeworkSubject} — ${family.homeworkTopic}. Key concepts: ${family.homeworkConcepts.join(', ')}.`;
-                      setSelectedSubject(family.homeworkSubject || 'Science');
+                      const subj = family.homeworkSubject || 'Science';
+                      const prompt = `Assalamu Alaikum! Please teach me today's parent-assigned homework step-by-step: ${subj} — ${family.homeworkTopic}. Key concepts: ${family.homeworkConcepts.join(', ')}.`;
+                      setSelectedSubject(subj);
                       tutorSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                      void handleAskTutor(undefined, prompt);
+                      void handleAskTutor(undefined, prompt, subj);
                     }}
                     className="px-4 py-3 rounded-xl bg-white dark:bg-[#042F2E] border border-amber-300 dark:border-[#F59E0B]/40 hover:bg-amber-100/60 dark:hover:bg-[#042F2E]/80 text-slate-900 dark:text-[#F8FAFC] text-xs font-semibold min-h-[46px]"
                   >

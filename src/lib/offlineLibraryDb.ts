@@ -32,7 +32,7 @@ const AUDIO_CACHE_NAME = 'hikmora-quran-audio-v1';
 
 const LS_PREFIX = 'hikmora_lib_';
 
-export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Sulafat';
+export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Puck' | 'Achernar';
 
 export interface LibraryPreferences {
   language: LibraryLanguage;
@@ -1222,7 +1222,9 @@ export async function getLibraryPreferences(): Promise<LibraryPreferences> {
     fontSize: saved.fontSize || 'md',
     selectedQari: saved.selectedQari || QARI_RECITERS[0].id,
     muftiVoice:
-      saved.muftiVoice === 'Fenrir' || saved.muftiVoice === 'Sulafat'
+      saved.muftiVoice === 'Fenrir' ||
+      saved.muftiVoice === 'Puck' ||
+      saved.muftiVoice === 'Achernar'
         ? saved.muftiVoice
         : 'Charon',
   };

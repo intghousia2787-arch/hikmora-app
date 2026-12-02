@@ -24,6 +24,7 @@ import {
   type ExamPlan,
   type FamilyDoc,
   type FamilyEvent,
+  type ParentContentAlert,
   type PingType,
   type SafePlace,
   type SafePlaceCategory,
@@ -2373,4 +2374,128 @@ export async function deleteExamPlan(
   }
 }
 
+// --- 9. Parent Content & Distraction Alerts (/contentAlerts) ---
+export function subscribeContentAlerts(
+  familyCode: string,
+  authUid: string,
+  isParentMember: boolean,
+  onData: (alerts: ParentContentAlert[]) => void
+): Unsubscribe {
+  const field = isParentMember ? 'parentUid' : 'studentUid';
+  const q = query(
+    collection(db, 'families', familyCode, 'contentAlerts'),
+    where(field, '==', authUid),
+    limit(40)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ParentContentAlert[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          familyCode,
+          ...(d.data() as Omit<ParentContentAlert, 'id' | 'familyCode'>),
+        }))
+        .sort((a, b) => {
+          const tA =
+            b.createdAt?.toMillis?.() ?? (new Date(b.timestamp).getTime() || 0);
+          const tB =
+            a.createdAt?.toMillis?.() ?? (new Date(a.timestamp).getTime() || 0);
+          return tA - tB;
+        });
+      onData(list);
+    },
+    () => {
+      // Graceful fallback to localStorage if rules/network reject
+      onData([]);
+    }
+  );
+}
 
+export async function saveContentAlertToFirestore(
+  family: FamilyDoc,
+  actorUid: string,
+  alert: ParentContentAlert
+): Promise<void> {
+  const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(alert.id)
+    ? alert.id
+    : `alert_${Date.now()}`;
+  const batch = writeBatch(db);
+  const nowTs = serverTimestamp();
+
+  const alertRef = doc(db, 'families', family.familyCode, 'contentAlerts', safeId);
+  batch.set(alertRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    studentName: clampString(alert.studentName || family.studentName || 'Student', 80),
+    alertType: alert.alertType,
+    queryOrTitle: clampString(alert.queryOrTitle || alert.alertType, 200),
+    source: alert.source,
+    reason: clampString(alert.reason || '', 240),
+    timestamp: clampString(alert.timestamp || new Date().toISOString(), 40),
+    status: alert.status === 'reviewed' ? 'reviewed' : 'unread',
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+
+  const eventRef = doc(collection(db, 'families', family.familyCode, 'events'));
+  batch.set(eventRef, {
+    parentUid: family.parentUid,
+    studentUid: family.studentUid,
+    actorUid,
+    type: 'focus_distraction_alert',
+    title: clampString(`${alert.alertType}`, 120),
+    detail: clampString(
+      `${alert.studentName || 'Student'} (${alert.source}): ${alert.queryOrTitle}`,
+      300
+    ),
+    prayerName: '',
+    minutesAdded: 0,
+    lat: family.lastLocationLat || 0,
+    lng: family.lastLocationLng || 0,
+    createdAt: nowTs,
+  });
+
+  try {
+    await batch.commit();
+  } catch {
+    // Graceful fallback: localStorage persistence always captures the alert
+  }
+}
+
+export async function markFirestoreContentAlertReviewed(
+  familyCode: string,
+  alertId: string
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'families', familyCode, 'contentAlerts', alertId), {
+      status: 'reviewed',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch {
+    // Local storage update handles immediate offline UI feedback
+  }
+}
+
+export async function markAllFirestoreContentAlertsReviewed(
+  familyCode: string,
+  unreadIds: string[]
+): Promise<void> {
+  if (unreadIds.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+    for (const id of unreadIds.slice(0, 30)) {
+      batch.update(doc(db, 'families', familyCode, 'contentAlerts', id), {
+        status: 'reviewed',
+        updatedAt: nowTs,
+      });
+    }
+    await batch.commit();
+  } catch {
+    // Local storage update handles immediate offline UI feedback
+  }
+}

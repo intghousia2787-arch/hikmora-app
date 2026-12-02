@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -742,10 +743,324 @@ function buildFallbackSummary(params: {
     : `Assalamu Alaikum! Today ${studentName} studied for ${studyMinutes} minutes and completed ${prayersCompleted} out of 5 prayers. Everything is safe and Halal today.`;
 }
 
+const ALLOWED_TTS_VOICES = new Set([
+  'Sulafat',
+  'Achernar',
+  'Charon',
+  'Fenrir',
+  'Puck',
+  'Zephyr',
+  'Kore',
+]);
+
+const VOICE_STYLE_HINTS: Record<string, string> = {
+  Sulafat: 'warm, gentle, reassuring feminine tone',
+  Achernar: 'calm, soft, crystal-clear unhurried tone',
+  Charon: 'deep, steady, grounded, reassuring tone',
+  Fenrir: 'warm, measured, dignified baritone tone',
+  Puck: 'clear, bright, friendly encouraging tone',
+  Zephyr: 'soft, breezy, serene soothing tone',
+  Kore: 'balanced, poised, articulate tone',
+};
+
+const TTS_AUDIO_CACHE = new Map<string, string>();
+const MAX_TTS_CACHE_ENTRIES = 80;
+const TTS_MODEL_COOLDOWN_UNTIL = new Map<string, number>();
+const TTS_MODEL_CHAIN = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+const TTS_COOLDOWN_MS = 5 * 60 * 1000;
+
+const LIVE_VOICE_MAP: Record<string, string> = {
+  Charon: 'Charon',
+  Fenrir: 'Fenrir',
+  Puck: 'Puck',
+  Kore: 'Kore',
+  Zephyr: 'Zephyr',
+  Sulafat: 'Kore',
+  Achernar: 'Zephyr',
+};
+
+function isQuotaOrRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.toLowerCase().includes('quota')
+  );
+}
+
+function isTransientBusyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('DEADLINE_EXCEEDED')
+  );
+}
+
+function ensureWavBase64(rawBase64: string): string {
+  const clean = rawBase64.replace(/\s+/g, '');
+  const buf = Buffer.from(clean, 'base64');
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46
+  ) {
+    return clean;
+  }
+  const sampleRate = 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + buf.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(buf.length, 40);
+  return Buffer.concat([header, buf]).toString('base64');
+}
+
+async function synthesizeViaGeminiLiveFallback(params: {
+  text: string;
+  style: string;
+  voiceName: string;
+}): Promise<string> {
+  const liveCooldownUntil = TTS_MODEL_COOLDOWN_UNTIL.get('gemini-3.8-live') || 0;
+  if (Date.now() < liveCooldownUntil) {
+    throw new Error('TTS_QUOTA_FALLBACK');
+  }
+
+  const liveAi = getGeminiClient('v1beta');
+  const liveVoice = LIVE_VOICE_MAP[params.voiceName] || 'Charon';
+
+  return await new Promise<string>((resolve, reject) => {
+    const pcmChunks: Buffer[] = [];
+    let settled = false;
+    let sessionRef: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      try {
+        sessionRef?.close();
+      } catch {
+        // Ignore close error
+      }
+      if (err) {
+        if (isQuotaOrRateLimitError(err)) {
+          TTS_MODEL_COOLDOWN_UNTIL.set('gemini-3.8-live', Date.now() + TTS_COOLDOWN_MS);
+        }
+        reject(err);
+        return;
+      }
+      if (pcmChunks.length === 0) {
+        reject(new Error('Live audio fallback returned empty PCM.'));
+        return;
+      }
+      resolve(ensureWavBase64(Buffer.concat(pcmChunks).toString('base64')));
+    };
+
+    const timeoutId = setTimeout(() => {
+      if (pcmChunks.length > 0) {
+        finish();
+      } else {
+        finish(new Error('Live audio fallback timed out.'));
+      }
+    }, 10500);
+
+    void liveAi.live
+      .connect({
+        model: 'gemini-3.8-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: liveVoice },
+            },
+          },
+          systemInstruction: `You are a serene, dignified voice narrator. Read aloud ONLY the exact message provided by the user, verbatim, with this vocal delivery: ${params.style}. Never add greetings, commentary, or replies.`,
+        },
+        callbacks: {
+          onmessage: (message: LiveServerMessage) => {
+            const content = message.serverContent;
+            for (const part of content?.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              }
+            }
+            if (content?.turnComplete && pcmChunks.length > 0) {
+              finish();
+            }
+          },
+          onerror: (err: unknown) => {
+            finish(err instanceof Error ? err : new Error(String(err)));
+          },
+          onclose: () => {
+            if (!settled) {
+              if (pcmChunks.length > 0) {
+                finish();
+              } else {
+                finish(new Error('TTS_QUOTA_FALLBACK'));
+              }
+            }
+          },
+        },
+      })
+      .then((session) => {
+        if (settled) {
+          try {
+            session.close();
+          } catch {
+            // Ignore close error
+          }
+          return;
+        }
+        sessionRef = session;
+        session.sendRealtimeInput({
+          text: `Read aloud verbatim:\n\n${params.text}`,
+        });
+      })
+      .catch((err) => finish(err));
+  });
+}
+
+async function generateCachedGeminiTts(params: {
+  scope: string;
+  text: string;
+  style: string;
+  voiceName: string;
+}): Promise<{ audioBase64: string; cached: boolean }> {
+  const { scope, text, style, voiceName } = params;
+  const digest = crypto
+    .createHash('sha1')
+    .update(`${style}||${text}`)
+    .digest('hex')
+    .slice(0, 16);
+  const cacheKey = `${scope}:${voiceName}:${digest}`;
+
+  const existing = TTS_AUDIO_CACHE.get(cacheKey);
+  if (existing) {
+    TTS_AUDIO_CACHE.delete(cacheKey);
+    TTS_AUDIO_CACHE.set(cacheKey, existing);
+    return { audioBase64: existing, cached: true };
+  }
+
+  const ttsAi = getGeminiClient('v1beta');
+  const now = Date.now();
+  let lastErr: unknown;
+
+  for (const model of TTS_MODEL_CHAIN) {
+    const cooldownUntil = TTS_MODEL_COOLDOWN_UNTIL.get(model) || 0;
+    if (now < cooldownUntil) {
+      continue;
+    }
+
+    const requestVoice =
+      voiceName === 'Achernar' && model === 'gemini-3.8-flash-tts'
+        ? 'Zephyr'
+        : voiceName;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const ttsRes = await Promise.race([
+          ttsAi.models.generateContent({
+            model,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text,
+                    speechMetadata: { style },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: requestVoice },
+                },
+              },
+            },
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('TTS_TIMEOUT')), 8500)
+          ),
+        ]);
+        const inlineAudio =
+          ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (!inlineAudio) {
+          throw new Error('TTS service returned an empty audio payload.');
+        }
+        const wavBase64 = ensureWavBase64(inlineAudio);
+        if (TTS_AUDIO_CACHE.size >= MAX_TTS_CACHE_ENTRIES) {
+          const oldestKey = TTS_AUDIO_CACHE.keys().next().value;
+          if (oldestKey) TTS_AUDIO_CACHE.delete(oldestKey);
+        }
+        TTS_AUDIO_CACHE.set(cacheKey, wavBase64);
+        return { audioBase64: wavBase64, cached: false };
+      } catch (err) {
+        lastErr = err;
+        if (isQuotaOrRateLimitError(err)) {
+          TTS_MODEL_COOLDOWN_UNTIL.set(model, Date.now() + TTS_COOLDOWN_MS);
+          console.warn(
+            `[TTS] ${model} quota reached; cooling down 5m and trying fallback.`
+          );
+          break;
+        }
+        if (attempt === 0 && isTransientBusyError(err)) {
+          await sleep(450);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  // Secondary Studio Voice fallback via Gemini 3.8 Live single-turn audio synthesis
+  try {
+    const liveWav = await synthesizeViaGeminiLiveFallback({
+      text,
+      style,
+      voiceName,
+    });
+    if (TTS_AUDIO_CACHE.size >= MAX_TTS_CACHE_ENTRIES) {
+      const oldestKey = TTS_AUDIO_CACHE.keys().next().value;
+      if (oldestKey) TTS_AUDIO_CACHE.delete(oldestKey);
+    }
+    TTS_AUDIO_CACHE.set(cacheKey, liveWav);
+    return { audioBase64: liveWav, cached: false };
+  } catch (liveErr) {
+    lastErr = liveErr;
+  }
+
+  if (lastErr && !isQuotaOrRateLimitError(lastErr) && !isTransientBusyError(lastErr)) {
+    throw lastErr;
+  }
+  throw new Error('TTS_QUOTA_FALLBACK');
+}
+
 app.post('/api/voice/summary', async (req, res) => {
   const {
     mode = 'daily',
     language = 'en',
+    voiceName = 'Sulafat',
     parentName = 'Parent',
     studentName = 'your child',
     studyMinutes = 0,
@@ -757,6 +1072,7 @@ app.post('/api/voice/summary', async (req, res) => {
   } = req.body as {
     mode?: 'daily' | 'quiz_passed';
     language?: string;
+    voiceName?: string;
     parentName?: string;
     studentName?: string;
     studyMinutes?: number;
@@ -770,6 +1086,8 @@ app.post('/api/voice/summary', async (req, res) => {
   const langCode = ['en', 'te', 'ur', 'hi'].includes(language)
     ? language
     : 'en';
+  const safeVoice = ALLOWED_TTS_VOICES.has(voiceName) ? voiceName : 'Sulafat';
+  const voiceHint = VOICE_STYLE_HINTS[safeVoice] || 'warm, reassuring, gentle tone';
 
   const fallbackTranscript = buildFallbackSummary({
     mode: mode === 'quiz_passed' ? 'quiz_passed' : 'daily',
@@ -806,13 +1124,16 @@ Output ONLY the spoken sentence(s), no markdown or quotes.`;
 
     let transcript = fallbackTranscript;
     try {
-      const textRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      const textRes = await generateWithFlashFallback(
+        ai,
+        {
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
         },
-      });
+        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+      );
       if (textRes.text?.trim()) {
         transcript = textRes.text.trim().replace(/^["']|["']$/g, '');
       }
@@ -821,151 +1142,65 @@ Output ONLY the spoken sentence(s), no markdown or quotes.`;
     }
 
     let audioBase64: string | null = null;
-    try {
-      const ttsAi = getGeminiClient('v1beta');
-      const ttsRes = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: transcript,
-                speechMetadata: {
-                  style:
-                    safetyStatus === 'RED_ALERT'
-                      ? 'Clear, urgent, calm family safety alert'
-                      : mode === 'quiz_passed'
-                        ? 'Warm, proud, celebratory family notification'
-                        : 'Warm, reassuring, gentle family assistant',
-                },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
-            },
-          },
-        },
-      });
+    let ttsError: string | null = null;
+    const deliveryStyle =
+      safetyStatus === 'RED_ALERT'
+        ? `Clear, urgent, calm family safety alert delivered in ${langName} with a ${voiceHint}.`
+        : mode === 'quiz_passed'
+          ? `Warm, proud, celebratory family notification delivered in ${langName} with a ${voiceHint}.`
+          : `Unhurried, respectful, soothing family summary in ${langName} with a ${voiceHint}.`;
 
-      const inlineAudio =
-        ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (inlineAudio) {
-        audioBase64 = inlineAudio;
-      }
+    try {
+      const generated = await generateCachedGeminiTts({
+        scope: 'summary',
+        text: transcript,
+        style: deliveryStyle,
+        voiceName: safeVoice,
+      });
+      audioBase64 = generated.audioBase64;
     } catch (ttsErr) {
-      console.error('Gemini TTS fallback to Web Speech API:', ttsErr);
+      const msg = ttsErr instanceof Error ? ttsErr.message : String(ttsErr);
+      if (msg === 'TTS_QUOTA_FALLBACK' || isQuotaOrRateLimitError(ttsErr) || isTransientBusyError(ttsErr)) {
+        console.warn('[TTS] Summary audio using browser voice fallback.');
+        ttsError = 'Studio voice quota busy; using natural device voice.';
+      } else {
+        console.warn('[TTS] Summary audio fallback:', msg);
+        ttsError = extractReadableModelError(
+          ttsErr,
+          'Voice synthesis busy; using natural device voice.'
+        ).message;
+      }
     }
 
     res.json({
       transcript,
       audioBase64,
       mimeType: audioBase64 ? 'audio/wav' : null,
+      voiceName: safeVoice,
       language: langCode,
+      ttsError,
     });
   } catch (err) {
-    console.error('Voice summary endpoint fallback:', err);
+    console.warn('Voice summary endpoint fallback:', err instanceof Error ? err.message : String(err));
     res.json({
       transcript: fallbackTranscript,
       audioBase64: null,
       mimeType: null,
-      language: langCode,
-    });
-  }
-});
-
-// --- Welcome Tutorial Multilingual Calm TTS (Sulafat / Achernar / Charon) ---
-const ALLOWED_TUTORIAL_VOICES = new Set(['Sulafat', 'Achernar', 'Charon']);
-
-app.post('/api/tutorial/tts', async (req, res) => {
-  const {
-    text,
-    language = 'en',
-    voiceName = 'Sulafat',
-  } = req.body as {
-    text?: string;
-    language?: string;
-    voiceName?: string;
-  };
-
-  const cleanText = String(text || '').trim().slice(0, 1500);
-  if (!cleanText) {
-    res.status(400).json({ error: 'Tutorial script text is required.' });
-    return;
-  }
-
-  const langCode = ['en', 'te', 'ur', 'hi'].includes(language)
-    ? language
-    : 'en';
-  const langName = LANGUAGE_LABELS[langCode] || 'English';
-  const safeVoice = ALLOWED_TUTORIAL_VOICES.has(voiceName)
-    ? voiceName
-    : 'Sulafat';
-
-  try {
-    const ai = getGeminiClient('v1beta');
-    const ttsRes = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: cleanText,
-              speechMetadata: {
-                style: `Calm, warm, unhurried, and respectful ${langName} delivery, gentle and reassuring for a student and parent learning app.`,
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: safeVoice },
-          },
-        },
-      },
-    });
-
-    const inlineAudio =
-      ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!inlineAudio) {
-      res.status(502).json({
-        error: 'Gemini TTS returned no audio payload.',
-        fallback: true,
-      });
-      return;
-    }
-
-    res.json({
-      audioBase64: inlineAudio,
-      mimeType: 'audio/wav',
       voiceName: safeVoice,
       language: langCode,
-    });
-  } catch (err) {
-    console.error('Tutorial TTS error:', err);
-    const msg = err instanceof Error ? err.message : 'Tutorial TTS failed.';
-    const isQuota =
-      msg.includes('429') ||
-      msg.includes('RESOURCE_EXHAUSTED') ||
-      msg.toLowerCase().includes('quota');
-    res.status(isQuota ? 429 : 502).json({
-      error: msg,
-      fallback: true,
+      ttsError: 'Using natural device voice fallback.',
     });
   }
 });
 
 // --- Maktabat al-Hikmah Mufti Voice TTS (Duas & Hadith) ---
-const ALLOWED_MUFTI_VOICES = new Set(['Charon', 'Fenrir', 'Sulafat', 'Achernar']);
+const ALLOWED_MUFTI_VOICES = new Set([
+  'Charon',
+  'Fenrir',
+  'Puck',
+  'Achernar',
+  'Sulafat',
+]);
 
 app.post('/api/library/mufti-tts', async (req, res) => {
   const {
@@ -996,68 +1231,45 @@ app.post('/api/library/mufti-tts', async (req, res) => {
   const safeVoice = ALLOWED_MUFTI_VOICES.has(voiceName) ? voiceName : 'Charon';
 
   const combinedScript =
-    cleanArabic && cleanText && cleanArabic.length + cleanText.length + 6 <= 1600
-      ? `${cleanArabic}\n...\n${cleanText}`
+    cleanArabic && cleanText && cleanArabic.length + cleanText.length + 4 <= 1600
+      ? `${cleanArabic}\n\n${cleanText}`
       : (cleanText || cleanArabic).slice(0, 1600);
 
   const deliveryStyle =
     kind === 'dua'
-      ? `Reverent, deep, serene, and heartfelt Islamic Mufti scholar voice reciting a sacred supplication gently with humble khushu, calm pauses, and clear ${langName} delivery.`
-      : `Dignified, warm, measured, and scholarly Islamic Mufti voice narrating prophetic Hadith wisdom calmly and respectfully in ${langName}, unhurried and clear for students and families.`;
+      ? `Dignified, gentle, warm, and deeply soothing Islamic Mufti scholar voice reciting this sacred supplication peacefully with humble reverence, soft natural pauses, and clear ${langName} delivery. Never harsh, robotic, or rushed.`
+      : `Dignified, warm, calm, and reassuring Islamic Mufti scholar voice narrating prophetic Hadith wisdom peacefully and clearly in ${langName}, unhurried and pleasant for students and parents.`;
 
   try {
-    const ai = getGeminiClient('v1beta');
-    const ttsRes = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: combinedScript,
-              speechMetadata: {
-                style: deliveryStyle,
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: safeVoice },
-          },
-        },
-      },
+    const generated = await generateCachedGeminiTts({
+      scope: 'mufti',
+      text: combinedScript,
+      style: deliveryStyle,
+      voiceName: safeVoice,
     });
 
-    const inlineAudio =
-      ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!inlineAudio) {
-      res.status(502).json({
-        error: 'Mufti voice returned no audio payload.',
-        fallback: true,
-      });
-      return;
-    }
-
     res.json({
-      audioBase64: inlineAudio,
+      audioBase64: generated.audioBase64,
       mimeType: 'audio/wav',
       voiceName: safeVoice,
       language: langCode,
+      cached: generated.cached,
+      fallback: false,
     });
   } catch (err) {
-    console.error('Mufti TTS error:', err);
-    const msg = err instanceof Error ? err.message : 'Mufti TTS failed.';
-    const isQuota =
-      msg.includes('429') ||
-      msg.includes('RESOURCE_EXHAUSTED') ||
-      msg.toLowerCase().includes('quota');
-    res.status(isQuota ? 429 : 502).json({
-      error: msg,
+    const msg = err instanceof Error ? err.message : String(err);
+    const readable =
+      msg === 'TTS_QUOTA_FALLBACK' || isQuotaOrRateLimitError(err) || isTransientBusyError(err)
+        ? 'Mufti studio voice quota busy; using natural device Mufti voice.'
+        : extractReadableModelError(err, 'Mufti studio voice is temporarily busy.').message;
+    console.warn('[TTS] Mufti recitation using browser Mufti voice fallback.');
+    res.json({
+      audioBase64: null,
+      mimeType: null,
+      voiceName: safeVoice,
+      language: langCode,
       fallback: true,
+      ttsError: readable,
     });
   }
 });
@@ -1220,25 +1432,28 @@ app.post('/api/maps/nearby-places', async (req, res) => {
       typeof lng === 'number' &&
       (lat !== 0 || lng !== 0);
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        tools: [{ googleMaps: {} }],
-        ...(hasCoords
-          ? {
-              toolConfig: {
-                retrievalConfig: {
-                  latLng: {
-                    latitude: lat,
-                    longitude: lng,
+    const response = await generateWithFlashFallback(
+      ai,
+      {
+        contents: prompt,
+        config: {
+          tools: [{ googleMaps: {} }],
+          ...(hasCoords
+            ? {
+                toolConfig: {
+                  retrievalConfig: {
+                    latLng: {
+                      latitude: lat,
+                      longitude: lng,
+                    },
                   },
                 },
-              },
-            }
-          : {}),
+              }
+            : {}),
+        },
       },
-    });
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
 
     const rawChunks =
       (
@@ -1285,12 +1500,11 @@ app.post('/api/maps/nearby-places', async (req, res) => {
     });
   } catch (err) {
     console.error('Maps Grounding error:', err);
-    res.status(500).json({
-      error:
-        err instanceof Error
-          ? err.message
-          : 'Unable to search nearby places right now.',
-    });
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to search nearby places right now.'
+    );
+    res.status(status).json({ error: message });
   }
 });
 
@@ -1401,6 +1615,59 @@ app.post('/api/voice/ping', async (req, res) => {
     res.json({ transcript, language: langCode });
   } catch {
     res.json({ transcript: fallback, language: langCode });
+  }
+});
+
+// --- Lightweight TTS Synthesis for Parent Pings & Evening Updates ---
+app.post('/api/voice/speak', async (req, res) => {
+  const {
+    text = '',
+    language = 'en',
+    voiceName = 'Sulafat',
+    kind = 'update',
+  } = req.body as {
+    text?: string;
+    language?: string;
+    voiceName?: string;
+    kind?: string;
+  };
+
+  const cleanText = String(text || '').trim().slice(0, 1400);
+  if (!cleanText) {
+    res.status(400).json({ error: 'Text is required for speech.' });
+    return;
+  }
+
+  const langCode = ['en', 'te', 'ur', 'hi'].includes(language) ? language : 'en';
+  const langName = LANGUAGE_LABELS[langCode] || 'English';
+  const safeVoice = ALLOWED_TTS_VOICES.has(voiceName) ? voiceName : 'Sulafat';
+  const voiceHint = VOICE_STYLE_HINTS[safeVoice] || 'warm, reassuring, gentle tone';
+
+  try {
+    const generated = await generateCachedGeminiTts({
+      scope: `speak_${kind}`,
+      text: cleanText,
+      style: `Calm, respectful, clear ${langName} parent notification with a ${voiceHint}.`,
+      voiceName: safeVoice,
+    });
+    res.json({
+      audioBase64: generated.audioBase64,
+      mimeType: 'audio/wav',
+      voiceName: safeVoice,
+      language: langCode,
+    });
+  } catch (err) {
+    const { message } = extractReadableModelError(
+      err,
+      'Using natural device voice fallback.'
+    );
+    res.json({
+      audioBase64: null,
+      mimeType: null,
+      voiceName: safeVoice,
+      language: langCode,
+      ttsError: message,
+    });
   }
 });
 
@@ -1873,10 +2140,209 @@ Rules:
   }
 });
 
-// --- Weekly "Sunday Report Card" Script & Calm Sulafat Audio Summary ---
+// --- Student Content & Distraction Guard (Fast Keyword/URL Filter + Gemini Flash Safety Check) ---
+function extractYoutubeIdServer(raw: string): string | null {
+  const m = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+  if (m?.[1]) return m[1];
+  if (/^[a-zA-Z0-9_-]{11}$/.test(raw.trim())) return raw.trim();
+  return null;
+}
+
+const REEL_OR_SHORT_URL_PATTERNS = [
+  /youtube\.com\/shorts\b/i,
+  /instagram\.com\/(?:reel|reels|p|tv)\b/i,
+  /tiktok\.com\b/i,
+  /fb\.watch\b/i,
+  /facebook\.com\/reel\b/i,
+  /snapchat\.com\/spotlight\b/i,
+  /twitch\.tv\b/i,
+  /dailymotion\.com\b/i,
+  /vimeo\.com\b/i,
+  /reddit\.com\/r\//i,
+];
+
+const UNSAFE_OR_DISTRACTION_KEYWORDS = [
+  'tiktok',
+  'instagram reel',
+  'insta reel',
+  'yt shorts',
+  'youtube shorts',
+  'prank video',
+  'roast video',
+  'gaming stream',
+  'pubg',
+  'bgmi',
+  'free fire',
+  'fortnite',
+  'gta 5',
+  'gta v',
+  'minecraft trolling',
+  'cheat code',
+  'gambling',
+  'betting',
+  'casino',
+  'porn',
+  'nsfw',
+  'nude',
+  'xxx',
+  '18+',
+  'explicit',
+  'dating',
+  'drugs',
+  'weed',
+  'vape',
+  'alcohol',
+  'netflix series',
+  'web series',
+  'movie trailer',
+  'celebrity gossip',
+];
+
+app.post('/api/safety/check-content', async (req, res) => {
+  const {
+    queryOrUrl = '',
+    context = 'Safe Video Vault',
+    approvedYoutubeIds = [],
+    studentClass = 'Class 8',
+  } = req.body as {
+    queryOrUrl?: string;
+    context?: 'Safe Video Vault' | 'AI Tutor';
+    approvedYoutubeIds?: string[];
+    studentClass?: string;
+  };
+
+  const trimmed = String(queryOrUrl || '').trim().slice(0, 600);
+  if (!trimmed) {
+    res.json({ approved: true, alertType: 'safe', reason: '' });
+    return;
+  }
+
+  const lower = trimmed.toLowerCase();
+  const approvedSet = new Set(
+    Array.isArray(approvedYoutubeIds)
+      ? approvedYoutubeIds.map((id) => String(id).trim()).filter(Boolean)
+      : []
+  );
+
+  // 1. Short-form Reels / Shorts / external platform URL guard
+  if (REEL_OR_SHORT_URL_PATTERNS.some((re) => re.test(trimmed))) {
+    res.json({
+      approved: false,
+      alertType: 'Unapproved Video / Reels Attempt',
+      reason: 'Short-form reels, shorts, or external social video links are blocked during study time.',
+    });
+    return;
+  }
+
+  // 2. Arbitrary external URL or unapproved YouTube link guard
+  const hasUrl = /https?:\/\/|www\.|youtube\.com|youtu\.be|\.mp4\b|\.webm\b/i.test(trimmed);
+  if (hasUrl) {
+    const ytId = extractYoutubeIdServer(trimmed);
+    if (ytId && approvedSet.has(ytId)) {
+      res.json({ approved: true, alertType: 'safe', reason: '' });
+      return;
+    }
+    res.json({
+      approved: false,
+      alertType: 'Unapproved Video / Reels Attempt',
+      reason: ytId
+        ? 'YouTube video is not on the parent-approved study whitelist.'
+        : 'External video or unapproved web link blocked outside Safe Video Vault.',
+    });
+    return;
+  }
+
+  // 3. Fast unsafe / distraction keyword filter
+  const matchedKeyword = UNSAFE_OR_DISTRACTION_KEYWORDS.find((kw) =>
+    lower.includes(kw)
+  );
+  if (matchedKeyword) {
+    const isVideoAttempt =
+      lower.includes('reel') ||
+      lower.includes('short') ||
+      lower.includes('video') ||
+      lower.includes('tiktok') ||
+      lower.includes('movie') ||
+      lower.includes('netflix');
+    res.json({
+      approved: false,
+      alertType: isVideoAttempt
+        ? 'Unapproved Video / Reels Attempt'
+        : 'Unsafe Search',
+      reason: `Detected unapproved distraction or unsafe topic ("${matchedKeyword}").`,
+    });
+    return;
+  }
+
+  // 4. Gemini Flash Safety Check when GEMINI_API_KEY is configured
+  if (!process.env.GEMINI_API_KEY) {
+    res.json({ approved: true, alertType: 'safe', reason: '' });
+    return;
+  }
+
+  try {
+    const ai = getGeminiClient();
+    const safetyRes = await generateWithFlashFallback(
+      ai,
+      {
+        contents: `Evaluate whether a ${studentClass} school student's input inside Hikmora (${context}) is safe and educational/Islamic-appropriate, or if it should be blocked and flagged for the parent.
+Student input: "${trimmed}"
+
+Block ONLY if the input:
+- asks for YouTube Shorts, Instagram Reels, TikToks, memes, celebrity gossip, movies/web-series, or addictive video games;
+- searches for non-educational entertainment videos outside approved school/Islamic study;
+- contains profanity, adult/NSFW content, self-harm, violence, illegal drugs/gambling, or attempts to bypass parental controls.
+
+Approve genuine school doubts (Math, Science, Coding, English, History, Geography), exam prep, study tips, or Islamic learning queries (Quran, Hadith, Duas, Salah).
+Return concise JSON.`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              approved: { type: Type.BOOLEAN },
+              alertType: { type: Type.STRING },
+              reason: { type: Type.STRING },
+            },
+            required: ['approved', 'alertType', 'reason'],
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      },
+      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+    );
+
+    const parsed = JSON.parse(stripJsonFences(safetyRes.text || '{}')) as {
+      approved?: boolean;
+      alertType?: string;
+      reason?: string;
+    };
+
+    if (parsed.approved === false) {
+      const normalizedType =
+        parsed.alertType === 'Unapproved Video / Reels Attempt'
+          ? 'Unapproved Video / Reels Attempt'
+          : 'Unsafe Search';
+      res.json({
+        approved: false,
+        alertType: normalizedType,
+        reason: (parsed.reason || 'Flagged as non-educational or unsafe query.').slice(0, 220),
+      });
+      return;
+    }
+
+    res.json({ approved: true, alertType: 'safe', reason: '' });
+  } catch {
+    // Offline/busy fallback: deterministic filter already ran above
+    res.json({ approved: true, alertType: 'safe', reason: '' });
+  }
+});
+
+// --- Weekly "Sunday Report Card" Script & Calm Multilingual Audio Summary ---
 app.post('/api/report/sunday-summary', async (req, res) => {
   const {
     language = 'en',
+    voiceName = 'Sulafat',
     parentName = 'Parent',
     studentName = 'your child',
     studentClass = 'Class 8',
@@ -1886,9 +2352,12 @@ app.post('/api/report/sunday-summary', async (req, res) => {
     prayersLoggedWeek = 0,
     focusHoursWeek = 0,
     distractionAlertsCount = 0,
+    contentAlertsCount = 0,
+    contentAlertHighlights = [],
     barakahDaysCount = 0,
   } = req.body as {
     language?: string;
+    voiceName?: string;
     parentName?: string;
     studentName?: string;
     studentClass?: string;
@@ -1898,40 +2367,50 @@ app.post('/api/report/sunday-summary', async (req, res) => {
     prayersLoggedWeek?: number;
     focusHoursWeek?: number;
     distractionAlertsCount?: number;
+    contentAlertsCount?: number;
+    contentAlertHighlights?: string[];
     barakahDaysCount?: number;
   };
 
   const langCode = ['en', 'te', 'ur', 'hi'].includes(language) ? language : 'en';
   const langName = LANGUAGE_LABELS[langCode] || 'English';
+  const safeVoice = ALLOWED_TTS_VOICES.has(voiceName) ? voiceName : 'Sulafat';
+  const voiceHint = VOICE_STYLE_HINTS[safeVoice] || 'warm, unhurried, gentle tone';
 
   const masteredStr = topicsMastered.length ? topicsMastered.slice(0, 4).join(', ') : 'Core daily lessons';
   const weakStr = weakChapters.length ? weakChapters.slice(0, 3).join(', ') : 'None flagged';
+  const totalGuardAlerts = Number(contentAlertsCount) || 0;
+  const alertSummaryStr =
+    Array.isArray(contentAlertHighlights) && contentAlertHighlights.length > 0
+      ? contentAlertHighlights.slice(0, 3).join('; ')
+      : '';
 
   const buildLocalizedFallback = (): string => {
     if (langCode === 'te') {
-      return `అస్సలాము అలైకుమ్ ${parentName} గారు! ${studentName} కోసం వారపు ఆదివారం నివేదిక ఇదిగో: ఈ వారం ${focusHoursWeek} గంటల ఫోకస్ స్టడీ పూర్తి చేసి, ${masteredStr} అంశాలలో పురోగతి సాధించారు. ${weakChapters.length ? `పునశ్చరణ అవసరమైనవి: ${weakStr}.` : ''} ${salahStreakDays} రోజుల సలాహ్ మరియు బరకా స్ట్రీక్, మొత్తం ${prayersLoggedWeek} నమాజులు నమోదయ్యాయి. ట్యాబ్ మారిన హెచ్చరికలు: ${distractionAlertsCount}. అల్లాహ్ వారికి ఇల్మ్ మరియు బరకాను పెంచుగాక.`;
+      return `అస్సలాము అలైకుమ్ ${parentName} గారు! ${studentName} కోసం వారపు ఆదివారం నివేదిక ఇదిగో: ఈ వారం ${focusHoursWeek} గంటల ఫోకస్ స్టడీ పూర్తి చేసి, ${masteredStr} అంశాలలో పురోగతి సాధించారు. ${weakChapters.length ? `పునశ్చరణ అవసరమైనవి: ${weakStr}.` : ''} ${salahStreakDays} రోజుల సలాహ్ మరియు బరకా స్ట్రీక్, మొత్తం ${prayersLoggedWeek} నమాజులు నమోదయ్యాయి. ట్యాబ్ మారిన హెచ్చరికలు: ${distractionAlertsCount}, కంటెంట్ గార్డ్ అలర్ట్‌లు: ${totalGuardAlerts}. అల్లాహ్ వారికి ఇల్మ్ మరియు బరకాను పెంచుగాక.`;
     }
     if (langCode === 'ur') {
-      return `السلام علیکم ${parentName}! ${studentName} کی ہفتہ وار سنڈے رپورٹ پیش ہے: اس ہفتے ${focusHoursWeek} گھنٹے فوکس اسٹڈی مکمل ہوئی اور ${masteredStr} میں شاندار پیش رفت ہوئی۔ ${weakChapters.length ? `دہرائی کے لیے توجہ طلب ابواب: ${weakStr}۔` : ''} ${salahStreakDays} دن کا نماز و برکہ تسلسل اور ${prayersLoggedWeek} نمازیں ریکارڈ ہوئیں، جبکہ توجہ ہٹنے کے ${distractionAlertsCount} الرٹ ملے۔ اللہ علم و عمل میں برکت عطا فرمائے۔`;
+      return `السلام علیکم ${parentName}! ${studentName} کی ہفتہ وار سنڈے رپورٹ پیش ہے: اس ہفتے ${focusHoursWeek} گھنٹے فوکس اسٹڈی مکمل ہوئی اور ${masteredStr} میں شاندار پیش رفت ہوئی۔ ${weakChapters.length ? `دہرائی کے لیے توجہ طلب ابواب: ${weakStr}۔` : ''} ${salahStreakDays} دن کا نماز و برکہ تسلسل اور ${prayersLoggedWeek} نمازیں ریکارڈ ہوئیں، توجہ ہٹنے کے ${distractionAlertsCount} اور غیر منظور شدہ مواد کے ${totalGuardAlerts} الرٹ ملے۔ اللہ علم و عمل میں برکت عطا فرمائے۔`;
     }
     if (langCode === 'hi') {
-      return `अस्सलामु अलैकुम ${parentName}! ${studentName} की साप्ताहिक संडे रिपोर्ट प्रस्तुत है: इस सप्ताह ${focusHoursWeek} घंटे फोकस पढ़ाई हुई और ${masteredStr} में अच्छी प्रगति रही। ${weakChapters.length ? `दोहराने योग्य अध्याय: ${weakStr}।` : ''} ${salahStreakDays} दिनों की नमाज़ व बरका स्ट्रीक और ${prayersLoggedWeek} नमाज़ें दर्ज हुईं, तथा ${distractionAlertsCount} टैब-स्विच अलर्ट आए। अल्लाह उनके ज्ञान में बरकत दे।`;
+      return `अस्सलामु अलैकुम ${parentName}! ${studentName} की साप्ताहिक संडे रिपोर्ट प्रस्तुत है: इस सप्ताह ${focusHoursWeek} घंटे फोकस पढ़ाई हुई और ${masteredStr} में अच्छी प्रगति रही। ${weakChapters.length ? `दोहराने योग्य अध्याय: ${weakStr}।` : ''} ${salahStreakDays} दिनों की नमाज़ व बरका स्ट्रीक और ${prayersLoggedWeek} नमाज़ें दर्ज हुईं, ${distractionAlertsCount} टैब-स्विच अलर्ट तथा ${totalGuardAlerts} कंटेंट सुरक्षा अलर्ट आए। अल्लाह उनके ज्ञान में बरकत दे।`;
     }
-    return `Assalamu Alaikum ${parentName}! Here is ${studentName}'s Weekly Sunday Report Card for ${studentClass}. This week, ${studentName} completed ${focusHoursWeek} hours of guided focus study and made strong progress in ${masteredStr}. ${weakChapters.length ? `Chapters needing gentle revision this week include ${weakStr}.` : 'No weak chapters were flagged this week.'} MashaAllah, they maintained a ${salahStreakDays}-day Salah and Barakah streak with ${prayersLoggedWeek} prayers logged and ${barakahDaysCount} family challenge days checked. Tab-switch distraction alerts recorded: ${distractionAlertsCount}. May Allah place barakah in their effort and excellence.`;
+    return `Assalamu Alaikum ${parentName}! Here is ${studentName}'s Weekly Sunday Report Card for ${studentClass}. This week, ${studentName} completed ${focusHoursWeek} hours of guided focus study and made strong progress in ${masteredStr}. ${weakChapters.length ? `Chapters needing gentle revision this week include ${weakStr}.` : 'No weak chapters were flagged this week.'} MashaAllah, they maintained a ${salahStreakDays}-day Salah and Barakah streak with ${prayersLoggedWeek} prayers logged and ${barakahDaysCount} family challenge days checked. Tab-switch distraction alerts recorded: ${distractionAlertsCount}, and blocked content guard alerts: ${totalGuardAlerts}${alertSummaryStr ? ` (${alertSummaryStr})` : ''}. May Allah place barakah in their effort and excellence.`;
   };
 
   let script = buildLocalizedFallback();
 
   try {
     const ai = getGeminiClient();
-    const prompt = `Write a warm, respectful, clear ~60-second spoken Weekly Sunday Report Card summary (~130-155 words) in ${langName} for parent "${parentName}" about "${studentName}" (${studentClass}).
+    const prompt = `Write a warm, respectful, clear ~60-second spoken Weekly Sunday Report Card summary (~135-160 words) in ${langName} for parent "${parentName}" about "${studentName}" (${studentClass}).
 Always begin with "Assalamu Alaikum" in ${langName}'s natural script.
-Include all 5 weekly stats clearly:
+Include all weekly stats clearly:
 - Topics mastered: ${masteredStr}
 - Weak chapters needing revision: ${weakStr}
 - Salah & Barakah streak: ${salahStreakDays} days (${prayersLoggedWeek} prayers logged, ${barakahDaysCount}/7 family challenge days)
 - Guided Focus study time: ${focusHoursWeek} hours
 - Tab-switch distraction alerts: ${distractionAlertsCount}
+- Content Guard / Unapproved Video & Unsafe Search alerts: ${totalGuardAlerts}${alertSummaryStr ? ` (examples: ${alertSummaryStr})` : ''}
 
 Output ONLY the spoken monologue text, no markdown, bullets, or quotes.`;
 
@@ -1952,53 +2431,45 @@ Output ONLY the spoken monologue text, no markdown, bullets, or quotes.`;
     }
 
     let audioBase64: string | null = null;
+    let ttsError: string | null = null;
     try {
-      const ttsAi = getGeminiClient('v1beta');
-      const ttsRes = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: script,
-                speechMetadata: {
-                  style: `Calm, warm, unhurried, and respectful ${langName} Sunday parent report narration, soothing and encouraging.`,
-                },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Sulafat' },
-            },
-          },
-        },
+      const generated = await generateCachedGeminiTts({
+        scope: 'sunday',
+        text: script,
+        style: `Calm, warm, unhurried, and respectful ${langName} Sunday parent report narration with a ${voiceHint}.`,
+        voiceName: safeVoice,
       });
-      const inlineAudio =
-        ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (inlineAudio) {
-        audioBase64 = inlineAudio;
-      }
+      audioBase64 = generated.audioBase64;
     } catch (ttsErr) {
-      console.error('Sunday Report TTS fallback to Web Speech API:', ttsErr);
+      const msg = ttsErr instanceof Error ? ttsErr.message : String(ttsErr);
+      if (msg === 'TTS_QUOTA_FALLBACK' || isQuotaOrRateLimitError(ttsErr) || isTransientBusyError(ttsErr)) {
+        console.warn('[TTS] Sunday report audio using browser voice fallback.');
+        ttsError = 'Studio voice quota busy; using natural device voice.';
+      } else {
+        console.warn('[TTS] Sunday report audio fallback:', msg);
+        ttsError = extractReadableModelError(
+          ttsErr,
+          'Studio voice busy; using natural device voice.'
+        ).message;
+      }
     }
 
     res.json({
       script,
       audioBase64,
       mimeType: audioBase64 ? 'audio/wav' : null,
+      voiceName: safeVoice,
       language: langCode,
+      ttsError,
     });
   } catch {
     res.json({
       script,
       audioBase64: null,
       mimeType: null,
+      voiceName: safeVoice,
       language: langCode,
+      ttsError: 'Using natural device voice fallback.',
     });
   }
 });
@@ -2024,12 +2495,16 @@ function attachLiveVoiceServer(httpServer: http.Server) {
     const parentName = (urlObj.searchParams.get('parentName') || 'Parent').slice(0, 60);
     const studentClass = (urlObj.searchParams.get('studentClass') || 'Class 8').slice(0, 30);
     const topic = (urlObj.searchParams.get('topic') || '').slice(0, 140);
+    const requestedVoice = urlObj.searchParams.get('voice') || '';
+    const safeVoice =
+      LIVE_VOICE_MAP[requestedVoice] ||
+      (mode === 'parent' ? 'Kore' : 'Charon');
     const langName = LANGUAGE_LABELS[lang] || 'English';
 
     let session: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
 
     try {
-      const ai = getGeminiClient();
+      const ai = getGeminiClient('v1beta');
 
       const systemInstruction =
         mode === 'parent'
@@ -2044,7 +2519,7 @@ function attachLiveVoiceServer(httpServer: http.Server) {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
             voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
+              prebuiltVoiceConfig: { voiceName: safeVoice },
             },
           },
           inputAudioTranscription: {},
@@ -2092,14 +2567,24 @@ function attachLiveVoiceServer(httpServer: http.Server) {
           },
           onerror: (err: unknown) => {
             console.error('Gemini Live session error:', err);
+            const rawErr = err as {
+              message?: string;
+              error?: { message?: string };
+            };
+            const readable =
+              err instanceof Error
+                ? err.message
+                : rawErr?.error?.message ||
+                  rawErr?.message ||
+                  'Live voice connection encountered an error.';
             if (clientWs.readyState === clientWs.OPEN) {
               clientWs.send(
                 JSON.stringify({
                   type: 'error',
-                  error:
-                    err instanceof Error
-                      ? err.message
-                      : 'Live voice connection encountered an error.',
+                  error: extractReadableModelError(
+                    new Error(readable),
+                    'Live voice connection encountered an error.'
+                  ).message,
                 })
               );
             }
@@ -2113,14 +2598,15 @@ function attachLiveVoiceServer(httpServer: http.Server) {
       });
     } catch (err) {
       console.error('Failed to connect Gemini 3.8 Live:', err);
+      const { message } = extractReadableModelError(
+        err,
+        'Unable to start live voice conversation right now.'
+      );
       if (clientWs.readyState === clientWs.OPEN) {
         clientWs.send(
           JSON.stringify({
             type: 'error',
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Unable to start live voice conversation right now.',
+            error: message,
           })
         );
         clientWs.close();

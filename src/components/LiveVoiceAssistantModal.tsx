@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneOff, Radio, Volume2, X } from 'lucide-react';
+import { Mic, MicOff, PhoneOff, Radio, Send, Volume2, X } from 'lucide-react';
+import { getSavedParentVoice } from '../lib/speechAudio';
 import type { FamilyDoc, SupportedLanguage } from '../lib/types';
 
 interface LiveVoiceAssistantModalProps {
@@ -7,6 +8,28 @@ interface LiveVoiceAssistantModalProps {
   family: FamilyDoc;
   language: SupportedLanguage;
   onClose: () => void;
+}
+
+function downsampleTo16k(
+  float32: Float32Array,
+  inputSampleRate: number
+): Float32Array {
+  if (!inputSampleRate || inputSampleRate === 16000) return float32;
+  const ratio = inputSampleRate / 16000;
+  const newLength = Math.max(1, Math.round(float32.length / ratio));
+  const result = new Float32Array(newLength);
+  for (let i = 0; i < newLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(float32.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += float32[j];
+      count++;
+    }
+    result[i] = count > 0 ? sum / count : float32[Math.min(start, float32.length - 1)] || 0;
+  }
+  return result;
 }
 
 function float32ToPcm16Base64(float32: Float32Array): string {
@@ -41,6 +64,24 @@ function base64Pcm24kToAudioBuffer(
   return buffer;
 }
 
+function createAudioContextSafe(desiredRate?: number): AudioContext {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error('Web Audio is not supported in this browser.');
+  }
+  if (desiredRate) {
+    try {
+      return new AudioCtx({ sampleRate: desiredRate });
+    } catch {
+      return new AudioCtx();
+    }
+  }
+  return new AudioCtx();
+}
+
 export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = ({
   mode,
   family,
@@ -52,6 +93,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
   );
   const [muted, setMuted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [textInput, setTextInput] = useState('');
   const [transcripts, setTranscripts] = useState<
     Array<{ id: string; sender: 'user' | 'ai'; text: string }>
   >([]);
@@ -92,11 +134,11 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
       mediaStreamRef.current = null;
     }
     if (inputCtxRef.current) {
-      void inputCtxRef.current.close();
+      void inputCtxRef.current.close().catch(() => {});
       inputCtxRef.current = null;
     }
     if (outputCtxRef.current) {
-      void outputCtxRef.current.close();
+      void outputCtxRef.current.close().catch(() => {});
       outputCtxRef.current = null;
     }
     if (wsRef.current) {
@@ -108,24 +150,53 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
   useEffect(() => () => disconnect(), [disconnect]);
 
   const startLiveSession = async () => {
+    disconnect();
     setErrorMsg('');
     setStatus('connecting');
     setTranscripts([]);
 
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
+      if (navigator.mediaDevices?.getUserMedia) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+      }
+    } catch (err) {
+      const domName = err instanceof DOMException ? err.name : '';
+      if (domName === 'NotAllowedError' || domName === 'PermissionDeniedError') {
+        setErrorMsg(
+          'Microphone permission was denied. Allow mic access in your browser to speak aloud.'
+        );
+        setStatus('error');
+        return;
+      }
+      // Allow text-assisted live connection when mic hardware is absent
+      setMuted(true);
+    }
 
-      const inputCtx = new AudioContext({ sampleRate: 16000 });
-      const outputCtx = new AudioContext({ sampleRate: 24000 });
-      inputCtxRef.current = inputCtx;
+    try {
+      const outputCtx = createAudioContextSafe(24000);
+      if (outputCtx.state === 'suspended') {
+        await outputCtx.resume().catch(() => {});
+      }
       outputCtxRef.current = outputCtx;
       nextStartTimeRef.current = outputCtx.currentTime;
 
+      let inputCtx: AudioContext | null = null;
+      if (stream) {
+        inputCtx = createAudioContextSafe(16000);
+        if (inputCtx.state === 'suspended') {
+          await inputCtx.resume().catch(() => {});
+        }
+        inputCtxRef.current = inputCtx;
+      }
+
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const voice = mode === 'parent' ? getSavedParentVoice() : 'Charon';
       const qs = new URLSearchParams({
         mode,
         lang: language,
+        voice,
         studentName: family.studentName || 'Student',
         parentName: family.parentName || 'Parent',
         studentClass: family.studentClass || 'Class 8',
@@ -145,19 +216,21 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
 
           if (msg.type === 'ready') {
             setStatus('live');
-            const source = inputCtx.createMediaStreamSource(stream);
-            const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-            processorRef.current = processor;
-            source.connect(processor);
-            processor.connect(inputCtx.destination);
+            if (stream && inputCtx) {
+              const source = inputCtx.createMediaStreamSource(stream);
+              const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+              processorRef.current = processor;
+              source.connect(processor);
+              processor.connect(inputCtx.destination);
 
-            processor.onaudioprocess = (ev) => {
-              if (mutedRef.current || ws.readyState !== WebSocket.OPEN) return;
-              const pcmBase64 = float32ToPcm16Base64(
-                ev.inputBuffer.getChannelData(0)
-              );
-              ws.send(JSON.stringify({ audio: pcmBase64 }));
-            };
+              processor.onaudioprocess = (ev) => {
+                if (mutedRef.current || ws.readyState !== WebSocket.OPEN) return;
+                const rawChannel = ev.inputBuffer.getChannelData(0);
+                const pcm16k = downsampleTo16k(rawChannel, inputCtx.sampleRate);
+                const pcmBase64 = float32ToPcm16Base64(pcm16k);
+                ws.send(JSON.stringify({ audio: pcmBase64 }));
+              };
+            }
           } else if (msg.type === 'audio' && msg.audio && outputCtxRef.current) {
             const ctx = outputCtxRef.current;
             if (ctx.state === 'suspended') void ctx.resume();
@@ -196,17 +269,35 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
       };
 
       ws.onerror = () => {
-        setErrorMsg('Could not connect to Live Voice server.');
+        setErrorMsg('Could not connect to Live Voice server. Please try again.');
         setStatus('error');
       };
 
       ws.onclose = () => {
         setStatus((prev) => (prev === 'error' ? prev : 'idle'));
       };
-    } catch {
-      setErrorMsg('Microphone permission is required for Live Voice Conversation.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start audio device for Live Voice.'
+      );
       setStatus('error');
     }
+  };
+
+  const handleSendTextTurn = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = textInput.trim();
+    if (!cleaned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    wsRef.current.send(JSON.stringify({ text: cleaned }));
+    setTranscripts((prev) => [
+      ...prev.slice(-10),
+      { id: `u_${Date.now()}_${Math.random()}`, sender: 'user', text: cleaned },
+    ]);
+    setTextInput('');
   };
 
   return (
@@ -238,7 +329,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
               onClose();
             }}
             aria-label="Close live voice modal"
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -266,7 +357,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
               <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 {status === 'live'
                   ? muted
-                    ? 'Microphone Muted — Listening for replies'
+                    ? 'Microphone Muted — Type or unmute to speak'
                     : 'Live & Listening — Speak naturally now'
                   : status === 'connecting'
                     ? 'Connecting real-time audio stream...'
@@ -304,6 +395,28 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
             </div>
           )}
 
+          {/* Optional Text Prompt During Active Live Session */}
+          {status === 'live' && (
+            <form onSubmit={handleSendTextTurn} className="flex gap-2">
+              <input
+                type="text"
+                maxLength={240}
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder="Or type a quick question aloud..."
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-xs text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
+              />
+              <button
+                type="submit"
+                disabled={!textInput.trim()}
+                aria-label="Send live message"
+                className="px-3.5 py-2.5 rounded-xl bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          )}
+
           {/* Controls */}
           <div className="flex items-center justify-center gap-3 pt-1">
             {status !== 'live' ? (
@@ -311,7 +424,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                 type="button"
                 disabled={status === 'connecting'}
                 onClick={() => void startLiveSession()}
-                className="flex-1 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] disabled:opacity-60"
+                className="flex-1 py-3.5 px-6 rounded-2xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] disabled:opacity-60 cursor-pointer"
               >
                 <Mic className="w-5 h-5 text-amber-300 dark:text-slate-950" />
                 {status === 'connecting' ? 'Connecting...' : 'Start Live Voice Conversation'}
@@ -321,7 +434,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                 <button
                   type="button"
                   onClick={() => setMuted((m) => !m)}
-                  className={`flex-1 py-3.5 px-5 rounded-2xl font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] ${
+                  className={`flex-1 py-3.5 px-5 rounded-2xl font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] cursor-pointer ${
                     muted
                       ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200'
                       : 'bg-stone-100 dark:bg-[#042F2E] hover:bg-stone-200 dark:hover:bg-[#042F2E]/80 text-slate-800 dark:text-[#F8FAFC] border border-transparent dark:border-[#F59E0B]/25'
@@ -345,7 +458,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
                     disconnect();
                     setStatus('idle');
                   }}
-                  className="py-3.5 px-6 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px]"
+                  className="py-3.5 px-6 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 min-h-[50px] cursor-pointer"
                 >
                   <PhoneOff className="w-5 h-5" />
                   End Call
@@ -358,3 +471,4 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
     </div>
   );
 };
+

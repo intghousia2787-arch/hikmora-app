@@ -22,6 +22,15 @@ import {
 } from '../lib/familyService';
 import { formatReadableError, parseApiJson } from '../lib/imageUtils';
 import { getTodayDateKey } from '../lib/prayerUtils';
+import {
+  DEFAULT_PARENT_VOICE,
+  playAudioPayload,
+  preparePlayableAudio,
+  speakNaturalBrowserVoice,
+  stopAllBrowserSpeech,
+  type ActiveAudioHandle,
+  type ParentVoiceId,
+} from '../lib/speechAudio';
 import type { ParentCopy } from '../lib/i18n';
 import type {
   EngagementState,
@@ -43,6 +52,7 @@ interface ParentEngagementHubProps {
   schedules: ScheduleItem[];
   safePlaces: SafePlace[];
   engagement: EngagementState | null;
+  voiceName?: ParentVoiceId;
 }
 
 const GOOD_DEED_REASONS = [
@@ -61,6 +71,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   schedules,
   safePlaces,
   engagement,
+  voiceName = DEFAULT_PARENT_VOICE,
 }) => {
   const studentName = family.studentName || 'your child';
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -78,6 +89,8 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   const schedChunksRef = useRef<Blob[]>([]);
   const autoEveningTriggeredRef = useRef<string>('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSpeakHandleRef = useRef<ActiveAudioHandle | null>(null);
+  const speakSeqRef = useRef(0);
 
   // 3. Low-Battery & Safe-Arrival Ping State
   const [pingTranscript, setPingTranscript] = useState('');
@@ -99,9 +112,14 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
   // Cleanup recorder, microphone stream, timers, and speech on unmount
   useEffect(() => {
     return () => {
+      speakSeqRef.current += 1;
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
+      }
+      if (activeSpeakHandleRef.current) {
+        activeSpeakHandleRef.current.stop();
+        activeSpeakHandleRef.current = null;
       }
       if (schedRecorderRef.current && schedRecorderRef.current.state !== 'inactive') {
         try {
@@ -115,28 +133,98 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
         schedStreamRef.current.getTracks().forEach((t) => t.stop());
         schedStreamRef.current = null;
       }
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAllBrowserSpeech();
     };
   }, []);
 
-  // Speak via browser window.speechSynthesis in parent's selected language
   const speakText = useCallback(
-    (text: string, onEnd?: () => void) => {
-      if (!('speechSynthesis' in window) || !text) {
+    async (
+      text: string,
+      options?: {
+        unlockedAudio?: HTMLAudioElement | null;
+        allowGeminiTts?: boolean;
+        kind?: string;
+        onEnd?: () => void;
+      }
+    ) => {
+      const onEnd = options?.onEnd;
+      if (!text) {
         onEnd?.();
         return;
       }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = copy.speechLocale;
-      utter.rate = 0.94;
-      utter.onend = () => onEnd?.();
-      utter.onerror = () => onEnd?.();
-      window.speechSynthesis.speak(utter);
+
+      const seq = ++speakSeqRef.current;
+      if (activeSpeakHandleRef.current) {
+        activeSpeakHandleRef.current.stop();
+        activeSpeakHandleRef.current = null;
+      }
+
+      const fallbackBrowser = () => {
+        void speakNaturalBrowserVoice({
+          text,
+          locale: copy.speechLocale,
+          voiceId: voiceName,
+          onEnd,
+          onError: onEnd,
+        });
+      };
+
+      if (!options?.allowGeminiTts) {
+        fallbackBrowser();
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/voice/speak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            language,
+            voiceName,
+            kind: options.kind || 'update',
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          audioBase64?: string | null;
+          mimeType?: string | null;
+        };
+        if (speakSeqRef.current !== seq) return;
+
+        if (data.audioBase64) {
+          const handle = await playAudioPayload({
+            unlockedAudio: options.unlockedAudio,
+            audioBase64: data.audioBase64,
+            mimeType: data.mimeType,
+            onEnded: () => {
+              if (speakSeqRef.current === seq) {
+                activeSpeakHandleRef.current = null;
+                onEnd?.();
+              }
+            },
+            onError: () => {
+              if (speakSeqRef.current === seq) {
+                activeSpeakHandleRef.current = null;
+                fallbackBrowser();
+              }
+            },
+          });
+          if (speakSeqRef.current === seq) {
+            activeSpeakHandleRef.current = handle;
+          } else {
+            handle.stop();
+          }
+          return;
+        }
+      } catch {
+        // Fall through to natural browser speech
+      }
+
+      if (speakSeqRef.current === seq) {
+        fallbackBrowser();
+      }
     },
-    [copy.speechLocale]
+    [copy.speechLocale, language, voiceName]
   );
 
   // --- Feature 2: Voice Schedule & Exam Reminder + Evening Spoken Status Update ---
@@ -184,7 +272,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
         `Saved: ${data.title} (${data.displayDateTime})`
       );
       if (data.spokenNote) {
-        speakText(data.spokenNote);
+        void speakText(data.spokenNote, { allowGeminiTts: false });
       }
     } catch (err) {
       setScheduleError(
@@ -261,37 +349,46 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
     }
   };
 
-  const playEveningRevisionUpdate = useCallback(async () => {
-    setSpeakingEvening(true);
-    try {
-      const res = await fetch('/api/voice/ping', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+  const playEveningRevisionUpdate = useCallback(
+    async (fromUserGesture = false) => {
+      const unlockedAudio = fromUserGesture ? preparePlayableAudio() : null;
+      setSpeakingEvening(true);
+      try {
+        const res = await fetch('/api/voice/ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'evening_revision',
+            language,
+            studentName,
+            schedules: schedules.slice(0, 6).map((s) => ({
+              title: s.title,
+              subject: s.subject,
+              displayDateTime: s.displayDateTime,
+              revisedByStudent: s.revisedByStudent,
+            })),
+          }),
+        });
+        const data = await parseApiJson<{ transcript?: string }>(
+          res,
+          'Evening status update unavailable.'
+        );
+        const text =
+          data.transcript ||
+          `Assalamu Alaikum! Evening update for ${studentName}.`;
+        setEveningTranscript(text);
+        await speakText(text, {
+          unlockedAudio,
+          allowGeminiTts: fromUserGesture,
           kind: 'evening_revision',
-          language,
-          studentName,
-          schedules: schedules.slice(0, 6).map((s) => ({
-            title: s.title,
-            subject: s.subject,
-            displayDateTime: s.displayDateTime,
-            revisedByStudent: s.revisedByStudent,
-          })),
-        }),
-      });
-      const data = await parseApiJson<{ transcript?: string }>(
-        res,
-        'Evening status update unavailable.'
-      );
-      const text =
-        data.transcript ||
-        `Assalamu Alaikum! Evening update for ${studentName}.`;
-      setEveningTranscript(text);
-      speakText(text, () => setSpeakingEvening(false));
-    } catch {
-      setSpeakingEvening(false);
-    }
-  }, [language, schedules, speakText, studentName]);
+          onEnd: () => setSpeakingEvening(false),
+        });
+      } catch {
+        setSpeakingEvening(false);
+      }
+    },
+    [language, schedules, speakText, studentName]
+  );
 
   // Automatic evening spoken status check once per evening (>= 18:00 local) if schedules exist
   useEffect(() => {
@@ -303,14 +400,15 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
       autoEveningTriggeredRef.current !== dayKey
     ) {
       autoEveningTriggeredRef.current = dayKey;
-      void playEveningRevisionUpdate();
+      void playEveningRevisionUpdate(false);
     }
   }, [playEveningRevisionUpdate, schedules.length]);
 
   // --- Feature 3: Calm Spoken Voice Ping for Low-Battery & Safe-Arrival ---
   const speakActivePing = useCallback(
-    async (eng: EngagementState) => {
+    async (eng: EngagementState, fromUserGesture = false) => {
       if (eng.pingType === 'none') return;
+      const unlockedAudio = fromUserGesture ? preparePlayableAudio() : null;
       setSpeakingPing(true);
       try {
         const res = await fetch('/api/voice/ping', {
@@ -332,10 +430,20 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
         );
         const spoken = data.transcript || eng.pingMessage;
         setPingTranscript(spoken);
-        speakText(spoken, () => setSpeakingPing(false));
+        await speakText(spoken, {
+          unlockedAudio,
+          allowGeminiTts: fromUserGesture,
+          kind: eng.pingType,
+          onEnd: () => setSpeakingPing(false),
+        });
       } catch {
         setPingTranscript(eng.pingMessage);
-        speakText(eng.pingMessage, () => setSpeakingPing(false));
+        await speakText(eng.pingMessage, {
+          unlockedAudio,
+          allowGeminiTts: fromUserGesture,
+          kind: eng.pingType,
+          onEnd: () => setSpeakingPing(false),
+        });
       }
     },
     [language, speakText, studentName]
@@ -351,7 +459,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
       lastSpokenPingIdRef.current !== engagement.pingId
     ) {
       lastSpokenPingIdRef.current = engagement.pingId;
-      void speakActivePing(engagement);
+      void speakActivePing(engagement, false);
     }
   }, [engagement, speakActivePing]);
 
@@ -487,8 +595,8 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
             <button
               type="button"
               disabled={speakingPing}
-              onClick={() => void speakActivePing(engagement)}
-              className="px-4 py-2.5 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 min-h-[42px]"
+              onClick={() => void speakActivePing(engagement, true)}
+              className="px-4 py-2.5 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 min-h-[42px] cursor-pointer"
             >
               <Volume2 className="w-4 h-4" />
               {speakingPing ? 'Speaking...' : `Speak (${copy.nativeLabel})`}
@@ -632,8 +740,8 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
             <button
               type="button"
               disabled={speakingEvening}
-              onClick={() => void playEveningRevisionUpdate()}
-              className="py-3 px-4 rounded-2xl bg-amber-50 dark:bg-[#042F2E] hover:bg-amber-100 dark:hover:bg-[#042F2E]/80 border border-amber-200 dark:border-[#F59E0B]/30 text-amber-950 dark:text-[#F59E0B] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[48px] shrink-0"
+              onClick={() => void playEveningRevisionUpdate(true)}
+              className="py-3 px-4 rounded-2xl bg-amber-50 dark:bg-[#042F2E] hover:bg-amber-100 dark:hover:bg-[#042F2E]/80 border border-amber-200 dark:border-[#F59E0B]/30 text-amber-950 dark:text-[#F59E0B] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[48px] shrink-0 cursor-pointer"
             >
               <Volume2 className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B]" />
               {speakingEvening ? 'Speaking...' : 'Evening Status Update'}

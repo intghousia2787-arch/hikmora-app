@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, ShieldCheck, Volume2, Clock, MapPin } from 'lucide-react';
+import { ArrowRight, BookOpen, PlayCircle, ShieldCheck, Volume2, Clock, MapPin } from 'lucide-react';
 import type { UserRole } from '../lib/types';
 import { ThemeToggleButton } from '../lib/theme';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
@@ -7,7 +7,10 @@ import {
   PWAInstallButton,
   StoreReadinessButton,
 } from './PWAInstallControls';
-import { AppGuideButton } from './WelcomeTutorialModal';
+import {
+  TutorialVideoHeaderLink,
+  useTutorialVideo,
+} from './TutorialVideoModal';
 
 interface SplashAndRoleScreenProps {
   initialStep?: 'splash' | 'role';
@@ -20,6 +23,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
 }) => {
   const [step, setStep] = useState<'splash' | 'role'>(initialStep);
   const [imgError, setImgError] = useState(false);
+  const { openVideo } = useTutorialVideo();
 
   if (step === 'splash') {
     return (
@@ -37,7 +41,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
             </div>
             <div className="flex items-center gap-2.5">
               <PWAInstallButton />
-              <AppGuideButton compactOnMobile />
+              <TutorialVideoHeaderLink />
               <ThemeToggleButton />
               <button
                 type="button"
@@ -68,10 +72,18 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('role')}
-                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-[#065F46] text-white text-base font-semibold hover:bg-emerald-900 active:scale-[0.99] transition-all shadow-sm min-h-[52px]"
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-[#065F46] text-white text-base font-semibold hover:bg-emerald-900 active:scale-[0.99] transition-all shadow-sm min-h-[52px] cursor-pointer"
               >
                 Choose Your Role
                 <ArrowRight className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={openVideo}
+                className="inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-white dark:bg-[#064E3B] border-2 border-[#065F46] dark:border-[#F59E0B] text-[#065F46] dark:text-[#F8FAFC] text-base font-semibold hover:bg-emerald-50 dark:hover:bg-[#042F2E] active:scale-[0.99] transition-all shadow-xs min-h-[52px] cursor-pointer"
+              >
+                <PlayCircle className="w-5 h-5 text-[#D97706] dark:text-[#F59E0B] shrink-0" />
+                Watch How Hikmora Works (2 Min)
               </button>
               <PWAInstallButton variant="hero" />
             </div>
@@ -153,7 +165,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
           </button>
           <div className="flex items-center gap-2.5">
             <PWAInstallButton />
-            <AppGuideButton compactOnMobile />
+            <TutorialVideoHeaderLink />
             <ThemeToggleButton />
             <span className="hidden sm:inline text-xs font-medium text-emerald-100">
               Select Role to Continue

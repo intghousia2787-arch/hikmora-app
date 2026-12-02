@@ -7,7 +7,9 @@ import {
   Lock,
   Play,
   Plus,
+  Search,
   Shield,
+  ShieldAlert,
   Trash2,
   X,
   Youtube,
@@ -17,8 +19,16 @@ import {
   extractYouTubeVideoId,
 } from '../data/safeVideos';
 import {
+  BLOCKED_VIDEO_CALM_MESSAGE,
+  createContentAlertObject,
+  evaluateContentGuard,
+  saveLocalContentAlert,
+  triggerBrowserAlertNotification,
+} from '../lib/contentAlerts';
+import {
   addApprovedVideo,
   deleteApprovedVideo,
+  saveContentAlertToFirestore,
   spendWalletMinutes,
 } from '../lib/familyService';
 import { formatReadableError } from '../lib/imageUtils';
@@ -76,6 +86,9 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
   const [addingVideo, setAddingVideo] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
   const [vaultError, setVaultError] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
+  const [checkingQuery, setCheckingQuery] = useState(false);
+  const [blockedNotice, setBlockedNotice] = useState('');
   const [showAddPinModal, setShowAddPinModal] = useState(false);
   const [parentPasteUnlocked, setParentPasteUnlocked] = useState(
     mode === 'parent'
@@ -140,10 +153,27 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
     return [...customFromDb, ...localVideos, ...curated];
   }, [approvedVideos, localVideos]);
 
+  const approvedYoutubeIds = useMemo(
+    () => allVideos.map((v) => v.youtubeId),
+    [allVideos]
+  );
+
   const filteredVideos = useMemo(() => {
-    if (categoryFilter === 'All') return allVideos;
-    return allVideos.filter((v) => v.category === categoryFilter);
-  }, [allVideos, categoryFilter]);
+    const base =
+      categoryFilter === 'All'
+        ? allVideos
+        : allVideos.filter((v) => v.category === categoryFilter);
+    const q = studentQuery.trim().toLowerCase();
+    if (!q || /^https?:\/\//i.test(q) || q.includes('youtube.') || q.includes('youtu.be')) {
+      return base;
+    }
+    return base.filter(
+      (v) =>
+        v.title.toLowerCase().includes(q) ||
+        v.subtitle.toLowerCase().includes(q) ||
+        v.category.toLowerCase().includes(q)
+    );
+  }, [allVideos, categoryFilter, studentQuery]);
 
   const familyRef = useRef(family);
   familyRef.current = family;
@@ -276,6 +306,71 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
     }
   };
 
+  const handleStudentContentCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = studentQuery.trim();
+    setBlockedNotice('');
+    setVaultError('');
+    setVaultMsg('');
+    if (!raw) return;
+
+    setCheckingQuery(true);
+    try {
+      const verdict = await evaluateContentGuard({
+        queryOrUrl: raw,
+        context: 'Safe Video Vault',
+        approvedYoutubeIds,
+        studentClass: family.studentClass || 'Class 8',
+      });
+
+      if (!verdict.approved && verdict.alertType !== 'safe') {
+        setActiveVideo(null);
+        setBlockedNotice(BLOCKED_VIDEO_CALM_MESSAGE);
+        const alertObj = createContentAlertObject({
+          family,
+          actorUid,
+          alertType: verdict.alertType,
+          queryOrTitle: raw,
+          source: 'Safe Video Vault',
+          reason: verdict.reason,
+        });
+        saveLocalContentAlert(family.familyCode, alertObj);
+        triggerBrowserAlertNotification(
+          alertObj,
+          family.parentLanguage || 'en'
+        );
+        await saveContentAlertToFirestore(family, actorUid, alertObj);
+        return;
+      }
+
+      const ytId = extractYouTubeVideoId(raw);
+      if (ytId) {
+        const matched = allVideos.find((v) => v.youtubeId === ytId);
+        if (matched && hasMinutesOrOverride) {
+          setSecondsTicking(60);
+          setEndScreenShieldOn(false);
+          setActiveVideo(matched);
+          setVaultMsg(`Opened approved study video: "${matched.title}".`);
+          return;
+        }
+      }
+
+      const matchesCount = allVideos.filter(
+        (v) =>
+          v.title.toLowerCase().includes(raw.toLowerCase()) ||
+          v.subtitle.toLowerCase().includes(raw.toLowerCase()) ||
+          v.category.toLowerCase().includes(raw.toLowerCase())
+      ).length;
+      if (matchesCount === 0) {
+        setVaultMsg(
+          'No matching video found in your approved Safe Video Vault. Ask your parent to whitelist an educational link.'
+        );
+      }
+    } finally {
+      setCheckingQuery(false);
+    }
+  };
+
   if (isModuleLocked) {
     return (
       <section className="bg-white dark:bg-[#064E3B] rounded-3xl border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/30 p-8 text-center max-w-2xl mx-auto shadow-sm space-y-5">
@@ -399,6 +494,68 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
             )
           )}
         </div>
+
+        {/* Student Safe Search & URL Guard Bar */}
+        {mode === 'student' && (
+          <form
+            onSubmit={(e) => void handleStudentContentCheck(e)}
+            className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={studentQuery}
+                onChange={(e) => {
+                  setStudentQuery(e.target.value);
+                  if (blockedNotice) setBlockedNotice('');
+                }}
+                placeholder="Search approved study topics or paste a video link..."
+                aria-label="Search approved study topics or check video link"
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-[#F59E0B]/25 bg-white dark:bg-[#064E3B] text-xs text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:border-[#065F46] dark:focus:border-[#F59E0B]"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              {studentQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentQuery('');
+                    setBlockedNotice('');
+                    setVaultMsg('');
+                  }}
+                  className="px-3 py-2.5 rounded-xl bg-white dark:bg-[#064E3B] border border-stone-200 dark:border-emerald-700 text-xs font-semibold text-slate-600 dark:text-emerald-100 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={checkingQuery || !studentQuery.trim()}
+                className="px-4 py-2.5 rounded-xl bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white text-xs font-semibold min-h-[40px] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {checkingQuery ? 'Checking...' : 'Check & Search'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {blockedNotice && (
+          <div
+            role="alert"
+            className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-[#F59E0B]/45 flex items-start gap-3 text-amber-950 dark:text-amber-100"
+          >
+            <ShieldAlert className="w-5 h-5 text-[#D97706] dark:text-[#F59E0B] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-semibold">
+                {blockedNotice}
+              </p>
+              <p className="text-[11px] text-amber-800 dark:text-amber-200/80">
+                Choose a curated STEM or Islamic Story lesson below, or ask your parent to approve a link.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Parent Paste-Link Whitelist Box */}
         {parentPasteUnlocked && (

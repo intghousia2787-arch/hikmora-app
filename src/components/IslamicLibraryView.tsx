@@ -77,6 +77,14 @@ import {
   type MuftiVoiceId,
 } from '../lib/offlineLibraryDb';
 import {
+  MUFTI_VOICE_OPTIONS,
+  playAudioPayload,
+  preparePlayableAudio,
+  speakSegmentedBrowserVoice,
+  stopAllBrowserSpeech,
+  type ActiveAudioHandle,
+} from '../lib/speechAudio';
+import {
   ArabesqueCornerAccents,
   MaktabatArchWatermark,
 } from './HikmoraBrandMarks';
@@ -128,29 +136,12 @@ const FONT_SIZE_CLASSES: Record<
 const FONT_SIZE_ORDER: LibraryFontSize[] = ['sm', 'md', 'lg', 'xl'];
 const HADITH_PAGE_SIZE = 25;
 
-const MUFTI_VOICES: Array<{
-  id: MuftiVoiceId;
-  label: string;
-  subtitle: string;
-}> = [
-  {
-    id: 'Charon',
-    label: 'Mufti Tariq (Deep & Reverent)',
-    subtitle: 'Default scholar voice',
-  },
-  {
-    id: 'Fenrir',
-    label: 'Mufti Omar (Warm & Measured)',
-    subtitle: 'Resonant baritone',
-  },
-  {
-    id: 'Sulafat',
-    label: 'Ustadha Amina (Calm & Gentle)',
-    subtitle: 'Soft scholarly tone',
-  },
-];
+const MUFTI_VOICES = MUFTI_VOICE_OPTIONS;
 
-const MUFTI_AUDIO_CACHE = new Map<string, string>();
+const MUFTI_AUDIO_CACHE = new Map<
+  string,
+  { audioBase64: string; mimeType: string }
+>();
 
 interface DisplayedQuranVerse extends QuranVerse {
   surahNumber: number;
@@ -244,7 +235,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
   const [ttsNotice, setTtsNotice] = useState<string>('');
-  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsHandleRef = useRef<ActiveAudioHandle | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsTokenRef = useRef(0);
 
@@ -370,15 +361,11 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       ttsAbortRef.current.abort();
       ttsAbortRef.current = null;
     }
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current.onended = null;
-      ttsAudioRef.current.onerror = null;
-      ttsAudioRef.current = null;
+    if (ttsHandleRef.current) {
+      ttsHandleRef.current.stop();
+      ttsHandleRef.current = null;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllBrowserSpeech();
     setSpeakingId(null);
     setTtsLoadingId(null);
   }, []);
@@ -500,47 +487,34 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       spoken: string,
       locale: string,
       voiceId: MuftiVoiceId,
+      arabicText?: string,
       noticeMsg?: string
     ) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        setSpeakingId(null);
-        setTtsLoadingId(null);
-        if (noticeMsg) setTtsNotice(noticeMsg);
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(spoken);
-      utter.lang = locale;
-      utter.rate = 0.88;
-      utter.pitch = voiceId === 'Sulafat' ? 1.0 : 0.84;
-
-      const voices = window.speechSynthesis.getVoices();
-      const langPrefix = locale.split('-')[0].toLowerCase();
-      const langVoices = voices.filter((v) =>
-        v.lang.toLowerCase().startsWith(langPrefix)
-      );
-      const maleHints =
-        /(daniel|george|rishi|male|man|david|mark|alex|arthur|oliver|tariq|omar|hamed|naayf|majed|maged)/i;
-      const preferredVoice =
-        (voiceId !== 'Sulafat'
-          ? langVoices.find((v) => maleHints.test(v.name))
-          : undefined) ||
-        voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase()) ||
-        langVoices[0];
-      if (preferredVoice) utter.voice = preferredVoice;
-
-      utter.onend = () => {
-        setSpeakingId(null);
-        setTtsLoadingId(null);
-      };
-      utter.onerror = () => {
-        setSpeakingId(null);
-        setTtsLoadingId(null);
-      };
       if (noticeMsg) setTtsNotice(noticeMsg);
       setTtsLoadingId(null);
-      setSpeakingId(id);
-      window.speechSynthesis.speak(utter);
+      const segments: Array<{ text: string; locale: string }> = [];
+      if (arabicText && arabicText.trim()) {
+        segments.push({ text: arabicText.trim(), locale: 'ar-SA' });
+      }
+      if (spoken && spoken.trim() && spoken.trim() !== arabicText?.trim()) {
+        segments.push({ text: spoken.trim(), locale });
+      }
+      if (segments.length === 0) return;
+
+      void speakSegmentedBrowserVoice({
+        segments,
+        voiceId,
+        isMufti: true,
+        onStart: () => setSpeakingId(id),
+        onEnd: () => {
+          setSpeakingId(null);
+          setTtsLoadingId(null);
+        },
+        onError: () => {
+          setSpeakingId(null);
+          setTtsLoadingId(null);
+        },
+      });
     },
     []
   );
@@ -561,6 +535,9 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       return;
     }
 
+    // Unlock HTMLAudioElement synchronously inside gesture before awaiting fetch
+    const unlockedAudio = preparePlayableAudio();
+
     stopAudioRecitation();
     stopTts();
     setTtsNotice('');
@@ -576,48 +553,62 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
     const token = ttsTokenRef.current + 1;
     ttsTokenRef.current = token;
 
-    const playAudioUrl = async (dataUrl: string) => {
+    const playCachedOrFetched = async (
+      audioBase64: string,
+      mimeType: string
+    ) => {
       if (ttsTokenRef.current !== token) return;
-      const audio = new Audio(dataUrl);
-      ttsAudioRef.current = audio;
-      audio.onended = () => {
-        if (ttsTokenRef.current !== token) return;
-        setSpeakingId(null);
-        ttsAudioRef.current = null;
-      };
-      audio.onerror = () => {
-        if (ttsTokenRef.current !== token) return;
-        ttsAudioRef.current = null;
-        speakWithBrowserFallback(
-          id,
-          spoken || arabicSnippet,
-          locale,
-          voiceId,
-          'Switched to calm device scholar fallback voice.'
-        );
-      };
-      setTtsLoadingId(null);
-      setSpeakingId(id);
-      await audio.play();
+      const handle = await playAudioPayload({
+        unlockedAudio,
+        audioBase64,
+        mimeType,
+        onPlay: () => {
+          if (ttsTokenRef.current !== token) return;
+          setTtsLoadingId(null);
+          setSpeakingId(id);
+        },
+        onEnded: () => {
+          if (ttsTokenRef.current !== token) return;
+          ttsHandleRef.current = null;
+          setSpeakingId(null);
+        },
+        onError: () => {
+          if (ttsTokenRef.current !== token) return;
+          ttsHandleRef.current = null;
+          speakWithBrowserFallback(
+            id,
+            spoken,
+            locale,
+            voiceId,
+            arabicSnippet,
+            'Switched to calm Mufti scholar device voice.'
+          );
+        },
+      });
+      if (ttsTokenRef.current === token) {
+        ttsHandleRef.current = handle;
+      } else {
+        handle.stop();
+      }
     };
 
-    const cachedUrl = MUFTI_AUDIO_CACHE.get(cacheKey);
-    if (cachedUrl) {
-      try {
-        await playAudioUrl(cachedUrl);
-        return;
-      } catch {
-        // Continue to network / fallback
-      }
+    const cachedPayload = MUFTI_AUDIO_CACHE.get(cacheKey);
+    if (cachedPayload) {
+      await playCachedOrFetched(
+        cachedPayload.audioBase64,
+        cachedPayload.mimeType
+      );
+      return;
     }
 
     if (!isOnline) {
       speakWithBrowserFallback(
         id,
-        spoken || arabicSnippet,
+        spoken,
         locale,
         voiceId,
-        'Offline — speaking with calm device Mufti fallback voice.'
+        arabicSnippet,
+        'Offline — speaking with calm Mufti scholar fallback voice.'
       );
       return;
     }
@@ -640,31 +631,47 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as {
-        audioBase64?: string;
-        mimeType?: string;
-        error?: string;
+        audioBase64?: string | null;
+        mimeType?: string | null;
+        ttsError?: string | null;
+        error?: string | null;
       };
       if (ttsTokenRef.current !== token) return;
-      if (!res.ok || !payload.audioBase64) {
+      if (!res.ok) {
         throw new Error(payload.error || 'Mufti studio voice unavailable');
       }
+      if (!payload.audioBase64) {
+        speakWithBrowserFallback(
+          id,
+          spoken,
+          locale,
+          voiceId,
+          arabicSnippet,
+          payload.ttsError || 'Switched to calm Mufti scholar device voice.'
+        );
+        return;
+      }
 
-      const dataUrl = `data:${payload.mimeType || 'audio/wav'};base64,${payload.audioBase64}`;
+      const mimeType = payload.mimeType || 'audio/wav';
       if (MUFTI_AUDIO_CACHE.size > 40) {
         const firstKey = MUFTI_AUDIO_CACHE.keys().next().value;
         if (firstKey) MUFTI_AUDIO_CACHE.delete(firstKey);
       }
-      MUFTI_AUDIO_CACHE.set(cacheKey, dataUrl);
-      await playAudioUrl(dataUrl);
+      MUFTI_AUDIO_CACHE.set(cacheKey, {
+        audioBase64: payload.audioBase64,
+        mimeType,
+      });
+      await playCachedOrFetched(payload.audioBase64, mimeType);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (ttsTokenRef.current !== token) return;
       speakWithBrowserFallback(
         id,
-        spoken || arabicSnippet,
+        spoken,
         locale,
         voiceId,
-        'Mufti studio voice busy — using calm device voice.'
+        arabicSnippet,
+        'Mufti studio voice busy — using calm Mufti device voice.'
       );
     } finally {
       if (ttsAbortRef.current === controller) {
@@ -2165,7 +2172,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
                 <span />
               )}
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
                 <span className="font-semibold text-[#1C1917] dark:text-emerald-100">
                   Mufti Voice:
@@ -2174,10 +2181,15 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
                   aria-label="Select Mufti scholar voice for Hadith"
                   value={prefs.muftiVoice || 'Charon'}
                   onChange={(e) => {
+                    const nextMufti = e.target.value as MuftiVoiceId;
                     stopTts();
                     handleUpdatePrefs({
-                      muftiVoice: e.target.value as MuftiVoiceId,
+                      muftiVoice: nextMufti,
                     });
+                    const chosenLabel =
+                      MUFTI_VOICES.find((m) => m.id === nextMufti)?.label ||
+                      nextMufti;
+                    setTtsNotice(`Selected ${chosenLabel}. Tap Listen or Test to hear.`);
                   }}
                   className="px-3 py-1.5 rounded-xl border border-[#B48A3E]/35 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-xs font-medium text-[#1C1917] dark:text-[#F8FAFC]"
                 >
@@ -2187,6 +2199,25 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleListenTts(
+                      'mufti-preview-hadith',
+                      'Assalamu Alaikum. Verily, actions are judged by intentions, and every person shall be rewarded according to what they intended.',
+                      langMeta.speechLocale,
+                      {
+                        kind: 'hadith',
+                        arabicText: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ',
+                        languageCode: 'en',
+                      }
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/35 dark:border-[#F59E0B]/25 text-xs font-semibold text-[#065F46] dark:text-[#F59E0B] cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  {speakingId === 'mufti-preview-hadith' ? 'Stop' : 'Test Voice'}
+                </button>
               </div>
             </div>
           </div>
@@ -2389,16 +2420,21 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/30 dark:border-[#F59E0B]/25 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/30 dark:border-[#F59E0B]/25 text-xs">
                 <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
                 <select
                   aria-label="Select Mufti scholar voice for Duas"
                   value={prefs.muftiVoice || 'Charon'}
                   onChange={(e) => {
+                    const nextMufti = e.target.value as MuftiVoiceId;
                     stopTts();
                     handleUpdatePrefs({
-                      muftiVoice: e.target.value as MuftiVoiceId,
+                      muftiVoice: nextMufti,
                     });
+                    const chosenLabel =
+                      MUFTI_VOICES.find((m) => m.id === nextMufti)?.label ||
+                      nextMufti;
+                    setTtsNotice(`Selected ${chosenLabel}. Tap Listen or Test to hear.`);
                   }}
                   className="bg-transparent text-xs font-semibold text-[#1C1917] dark:text-[#F8FAFC] focus:outline-none"
                 >
@@ -2408,6 +2444,25 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleListenTts(
+                      'mufti-preview-dua',
+                      'My Lord, increase me in beneficial knowledge, calmness, and wisdom.',
+                      langMeta.speechLocale,
+                      {
+                        kind: 'dua',
+                        arabicText: 'رَبِّ زِدْنِي عِلْمًا',
+                        languageCode: 'en',
+                      }
+                    )
+                  }
+                  className="ml-1 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#064E3B] border border-[#B48A3E]/30 dark:border-[#F59E0B]/30 text-[11px] font-semibold text-[#065F46] dark:text-[#F59E0B] cursor-pointer"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  {speakingId === 'mufti-preview-dua' ? 'Stop' : 'Test'}
+                </button>
               </div>
               <div className="relative w-full sm:w-52">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />

@@ -398,6 +398,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidContentAlert(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'actorUid', 'studentName', 'alertType',
+          'queryOrTitle', 'source', 'reason', 'timestamp', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'actorUid', 'studentName', 'alertType',
+          'queryOrTitle', 'source', 'reason', 'timestamp', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.alertType in ['Unapproved Video / Reels Attempt', 'Unsafe Search', 'Left Study Tab']
+        && data.queryOrTitle is string && data.queryOrTitle.size() >= 1 && data.queryOrTitle.size() <= 200
+        && data.source in ['Safe Video Vault', 'AI Tutor', 'Study Lock', 'Parent Test']
+        && data.reason is string && data.reason.size() <= 240
+        && data.timestamp is string && data.timestamp.size() <= 40
+        && data.status in ['unread', 'reviewed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection: /users/{userId} (Pillar 6: PII Isolated to Owner) ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -962,6 +987,52 @@ service cloud.firestore {
           && isValidFamilyCode(familyCode)
           && isValidId(planId)
           && (existing().parentUid == request.auth.uid || existing().studentUid == request.auth.uid);
+      }
+
+      // --- Subcollection: /families/{familyCode}/contentAlerts/{alertId} ---
+      match /contentAlerts/{alertId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && isValidId(alertId)
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (resource.data.parentUid == request.auth.uid || resource.data.studentUid == request.auth.uid);
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(alertId)
+          && isValidContentAlert(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(alertId)
+          && isValidContentAlert(incoming())
+          && existing().parentUid == request.auth.uid
+          && incoming().parentUid == existing().parentUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && isValidId(alertId)
+          && existing().parentUid == request.auth.uid;
       }
     }
   }

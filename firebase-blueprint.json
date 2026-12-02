@@ -770,6 +770,30 @@
         "examDateKey", "topics", "revisionDays", "quizScore",
         "quizPassed", "walletCredited", "createdAt", "updatedAt"
       ]
+    },
+    "ContentAlert": {
+      "title": "ContentAlert",
+      "description": "Parent content guard and study-tab distraction alert logged from Student Mode or parent test.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "alertType": { "type": "string", "enum": ["Unapproved Video / Reels Attempt", "Unsafe Search", "Left Study Tab"] },
+        "queryOrTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source": { "type": "string", "enum": ["Safe Video Vault", "AI Tutor", "Study Lock", "Parent Test"] },
+        "reason": { "type": "string", "maxLength": 240 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["unread", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid", "studentUid", "actorUid", "studentName", "alertType",
+        "queryOrTitle", "source", "reason", "timestamp", "status",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -820,6 +844,10 @@
     "/families/{familyCode}/examPlans/{planId}": {
       "schema": { "$ref": "#/entities/ExamPlan" },
       "description": "Exam countdowns, Gemini Vision syllabus revision plans, and 10-question practice quiz state."
+    },
+    "/families/{familyCode}/contentAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ContentAlert" },
+      "description": "Parent content guard & study-tab distraction alerts."
     }
   }
 }

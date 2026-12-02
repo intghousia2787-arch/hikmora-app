@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signInWithPopup, type User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -30,7 +30,7 @@ import {
 } from '../lib/types';
 import { ThemeToggleButton } from '../lib/theme';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
-import { AppGuideButton } from './WelcomeTutorialModal';
+import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 
 interface AuthOnboardingProps {
   selectedRole: UserRole;
@@ -83,6 +83,42 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [pairingCodeInput, setPairingCodeInput] = useState(
     profile?.familyCode || ''
   );
+
+  useEffect(() => {
+    const nextName = authUser?.displayName || profile?.displayName || '';
+    if (nextName) {
+      setParentName((prev) => prev || nextName);
+    }
+    const nextEmail = authUser?.email || profile?.contactEmail || '';
+    if (nextEmail) {
+      setContactEmail((prev) => prev || nextEmail);
+    }
+    if (profile?.contactPhone) {
+      setContactPhone((prev) => prev || profile.contactPhone);
+    }
+    if (profile?.preferredLanguage) {
+      setPreferredLanguage(profile.preferredLanguage);
+    }
+    if (profile?.familyCode) {
+      setPairingCodeInput((prev) => prev || profile.familyCode);
+    }
+  }, [authUser, profile]);
+
+  useEffect(() => {
+    const nextStudentName = family?.studentName || authUser?.displayName || '';
+    if (nextStudentName) {
+      setStudentName((prev) => prev || nextStudentName);
+    }
+    if (family?.studentClass) {
+      setStudentClass(family.studentClass as Exclude<StudentClassOption, ''>);
+    }
+    if (family?.studentCity) {
+      setStudentCity(family.studentCity);
+    }
+    if (family?.studentPhone) {
+      setStudentPhone((prev) => prev || family.studentPhone || '');
+    }
+  }, [authUser, family]);
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
@@ -295,7 +331,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                 Wisdom for Excellence
               </span>
             </div>
-            <AppGuideButton compactOnMobile />
+            <TutorialVideoHeaderLink />
             <ThemeToggleButton />
           </div>
         </div>

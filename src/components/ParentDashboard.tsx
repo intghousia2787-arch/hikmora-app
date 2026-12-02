@@ -31,12 +31,31 @@ import { formatReadableError, parseApiJson } from '../lib/imageUtils';
 import { LANGUAGE_OPTIONS, PARENT_TRANSLATIONS } from '../lib/i18n';
 import { getTodayDateKey } from '../lib/prayerUtils';
 import {
+  getParentVoiceLabel,
+  getSavedParentVoice,
+  PARENT_VOICE_OPTIONS,
+  playAudioPayload,
+  preparePlayableAudio,
+  saveParentVoice,
+  speakNaturalBrowserVoice,
+  stopAllBrowserSpeech,
+  type ActiveAudioHandle,
+  type ParentVoiceId,
+} from '../lib/speechAudio';
+import {
+  CONTENT_ALERTS_UPDATED_EVENT,
+  loadLocalContentAlerts,
+  mergeContentAlerts,
+  triggerBrowserAlertNotification,
+} from '../lib/contentAlerts';
+import {
   STUDENT_CLASSES,
   type ApprovedVideo,
   type EngagementState,
   type ExamPlan,
   type FamilyDoc,
   type FamilyEvent,
+  type ParentContentAlert,
   type SafePlace,
   type ScheduleItem,
   type StudentClassOption,
@@ -49,6 +68,10 @@ import { FamilyBarakahBoard } from './FamilyBarakahBoard';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
 import { IslamicLibraryView } from './IslamicLibraryView';
 import { LiveVoiceAssistantModal } from './LiveVoiceAssistantModal';
+import {
+  ParentAlertsBellButton,
+  ParentAlertsCenter,
+} from './ParentAlertsCenter';
 import { ParentCoachChatModal } from './ParentCoachChatModal';
 import { ParentEngagementHub } from './ParentEngagementHub';
 import {
@@ -61,7 +84,7 @@ import { PinPadModal } from './PinPadModal';
 import { SafeVideoVaultView } from './SafeVideoVaultView';
 import { ScreenTimeWalletCard } from './ScreenTimeWalletCard';
 import { SundayReportCard } from './SundayReportCard';
-import { AppGuideButton } from './WelcomeTutorialModal';
+import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 import { ThemeToggleButton } from '../lib/theme';
 
 interface ParentDashboardProps {
@@ -75,6 +98,7 @@ interface ParentDashboardProps {
   toolkit: ToolkitState;
   approvedVideos: ApprovedVideo[];
   examPlans: ExamPlan[];
+  contentAlerts: ParentContentAlert[];
   mapsApiKey: string;
   onSwitchToStudentMode: () => void;
   onSignOut: () => void;
@@ -91,6 +115,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   toolkit,
   approvedVideos,
   examPlans,
+  contentAlerts,
   mapsApiKey,
   onSwitchToStudentMode,
   onSignOut,
@@ -100,6 +125,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<
     'hub' | 'videos' | 'exams' | 'library' | 'map'
   >('hub');
+  const [localAlerts, setLocalAlerts] = useState<ParentContentAlert[]>(() =>
+    loadLocalContentAlerts(family.familyCode)
+  );
+  const seenUnreadAlertIdsRef = useRef<Set<string>>(
+    new Set(
+      loadLocalContentAlerts(family.familyCode)
+        .filter((a) => a.status === 'unread')
+        .map((a) => a.id)
+    )
+  );
   const [copiedCode, setCopiedCode] = useState(false);
   const [pendingPinAction, setPendingPinAction] = useState<(() => void) | null>(
     null
@@ -109,8 +144,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [voiceState, setVoiceState] = useState<'idle' | 'loading' | 'playing'>(
     'idle'
   );
+  const [selectedVoice, setSelectedVoice] = useState<ParentVoiceId>(() =>
+    getSavedParentVoice()
+  );
   const [lastTranscript, setLastTranscript] = useState('');
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const activeAudioRef = useRef<ActiveAudioHandle | null>(null);
+  const voiceCacheRef = useRef<
+    Map<string, { transcript: string; audioBase64: string; mimeType: string }>
+  >(new Map());
+  const voicePlaySeqRef = useRef(0);
 
   // SOS Alarm sound (Web Audio API synthesizer)
   const [alarmMuted, setAlarmMuted] = useState(false);
@@ -157,19 +200,61 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const lang: SupportedLanguage = family.parentLanguage || 'en';
   const copy = PARENT_TRANSLATIONS[lang] || PARENT_TRANSLATIONS.en;
 
+  const refreshLocalAlerts = useCallback(() => {
+    setLocalAlerts(loadLocalContentAlerts(family.familyCode));
+  }, [family.familyCode]);
+
+  useEffect(() => {
+    refreshLocalAlerts();
+    const onUpdated = () => refreshLocalAlerts();
+    window.addEventListener(CONTENT_ALERTS_UPDATED_EVENT, onUpdated);
+    window.addEventListener('storage', onUpdated);
+    return () => {
+      window.removeEventListener(CONTENT_ALERTS_UPDATED_EVENT, onUpdated);
+      window.removeEventListener('storage', onUpdated);
+    };
+  }, [refreshLocalAlerts]);
+
+  const mergedAlerts = React.useMemo(
+    () => mergeContentAlerts(localAlerts, contentAlerts),
+    [localAlerts, contentAlerts]
+  );
+  const unreadAlertsCount = mergedAlerts.filter(
+    (a) => a.status === 'unread'
+  ).length;
+
+  useEffect(() => {
+    for (const alert of mergedAlerts) {
+      if (alert.status === 'unread' && !seenUnreadAlertIdsRef.current.has(alert.id)) {
+        seenUnreadAlertIdsRef.current.add(alert.id);
+        if (isUnlocked) {
+          triggerBrowserAlertNotification(alert, lang);
+        }
+      }
+    }
+  }, [isUnlocked, lang, mergedAlerts]);
+
+  const handleOpenAlertsCenter = useCallback(() => {
+    setActiveTab('hub');
+    setTimeout(() => {
+      document
+        .getElementById('parent-alerts-center')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, []);
+
   const isNewDay = family.todayDateKey !== getTodayDateKey();
   const studyMinutesToday = isNewDay ? 0 : family.studyMinutesToday;
   const prayersCompletedToday = isNewDay ? 0 : family.prayersCompletedToday;
   const isRedAlert = family.safetyStatus === 'RED_ALERT';
 
   const stopSpeaking = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
+    voicePlaySeqRef.current += 1;
+    if (activeAudioRef.current) {
+      activeAudioRef.current.stop();
+      activeAudioRef.current = null;
     }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllBrowserSpeech();
     setVoiceState('idle');
   }, []);
 
@@ -241,31 +326,105 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   }, [isUnlocked, isRedAlert, alarmMuted]);
 
   const speakWithWebSpeech = useCallback(
-    (text: string, locale: string) => {
-      if (!('speechSynthesis' in window)) {
-        setVoiceState('idle');
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = locale;
-      utter.rate = 0.95;
-      utter.onend = () => setVoiceState('idle');
-      utter.onerror = () => setVoiceState('idle');
-      setVoiceState('playing');
-      window.speechSynthesis.speak(utter);
+    (text: string, locale: string, voiceId: ParentVoiceId, notice?: string) => {
+      if (notice) setVoiceNotice(notice);
+      void speakNaturalBrowserVoice({
+        text,
+        locale,
+        voiceId,
+        onStart: () => setVoiceState('playing'),
+        onEnd: () => setVoiceState('idle'),
+        onError: () => setVoiceState('idle'),
+      });
     },
     []
   );
 
+  const handleVoiceChange = useCallback(
+    (nextVoice: ParentVoiceId) => {
+      stopSpeaking();
+      setSelectedVoice(nextVoice);
+      saveParentVoice(nextVoice);
+      setVoiceNotice(
+        `Voice switched to ${getParentVoiceLabel(nextVoice)}. Tap Play or Test to hear it.`
+      );
+    },
+    [stopSpeaking]
+  );
+
   const playVoiceAnnouncement = useCallback(
     async (mode: 'daily' | 'quiz_passed') => {
-      if (voiceState === 'playing') {
+      if (voiceState === 'playing' || voiceState === 'loading') {
         stopSpeaking();
         return;
       }
 
+      // Unlock HTMLAudioElement synchronously inside user gesture before any await
+      const unlockedAudio = preparePlayableAudio();
+      const seq = ++voicePlaySeqRef.current;
+      setVoiceNotice('');
       setVoiceState('loading');
+
+      const fallbackText =
+        mode === 'quiz_passed'
+          ? `Assalamu Alaikum! ${family.studentName || 'Your child'} passed today's homework quiz with ${Math.max(0, family.homeworkLastScore)}% and unlocked free time.`
+          : `Assalamu Alaikum! Today ${family.studentName || 'your child'} studied for ${studyMinutesToday} minutes and completed ${prayersCompletedToday} out of 5 prayers.`;
+
+      const cacheKey = `${mode}:${lang}:${selectedVoice}:${studyMinutesToday}:${prayersCompletedToday}:${family.safetyStatus}:${family.homeworkStatus}:${family.homeworkLastScore}`;
+
+      const startWavPlayback = async (
+        audioBase64: string,
+        mimeType: string | null | undefined,
+        transcript: string
+      ) => {
+        if (voicePlaySeqRef.current !== seq) return;
+        const handle = await playAudioPayload({
+          unlockedAudio,
+          audioBase64,
+          mimeType,
+          onPlay: () => {
+            if (voicePlaySeqRef.current === seq) {
+              setVoiceState('playing');
+            }
+          },
+          onEnded: () => {
+            if (voicePlaySeqRef.current === seq) {
+              activeAudioRef.current = null;
+              setVoiceState('idle');
+            }
+          },
+          onError: () => {
+            if (voicePlaySeqRef.current !== seq) return;
+            activeAudioRef.current = null;
+            speakWithWebSpeech(
+              transcript || fallbackText,
+              copy.speechLocale,
+              selectedVoice,
+              'Using natural browser voice fallback.'
+            );
+          },
+        });
+        if (voicePlaySeqRef.current === seq) {
+          activeAudioRef.current = handle;
+        } else {
+          handle.stop();
+        }
+      };
+
+      const cached = voiceCacheRef.current.get(cacheKey);
+      if (cached) {
+        setLastTranscript(cached.transcript);
+        if (mode === 'quiz_passed' && family.homeworkVoiceNotifPending) {
+          void acknowledgeHomeworkVoiceNotif(family);
+        }
+        await startWavPlayback(
+          cached.audioBase64,
+          cached.mimeType,
+          cached.transcript
+        );
+        return;
+      }
+
       try {
         const latestPrayer =
           family.prayersLoggedNames?.[family.prayersLoggedNames.length - 1] ||
@@ -277,6 +436,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           body: JSON.stringify({
             mode,
             language: lang,
+            voiceName: selectedVoice,
             parentName: family.parentName,
             studentName: family.studentName || 'your child',
             studyMinutes: studyMinutesToday,
@@ -292,9 +452,12 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           transcript?: string;
           audioBase64?: string | null;
           mimeType?: string | null;
+          ttsError?: string | null;
         }>(res, 'Voice summary unavailable right now.');
 
-        const transcript = data.transcript || '';
+        if (voicePlaySeqRef.current !== seq) return;
+
+        const transcript = data.transcript || fallbackText;
         setLastTranscript(transcript);
 
         if (mode === 'quiz_passed' && family.homeworkVoiceNotifPending) {
@@ -302,24 +465,33 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         }
 
         if (data.audioBase64) {
-          const audio = new Audio(
-            `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`
-          );
-          audioRef.current = audio;
-          audio.onended = () => setVoiceState('idle');
-          audio.onerror = () =>
-            speakWithWebSpeech(transcript, copy.speechLocale);
-          setVoiceState('playing');
-          await audio.play().catch(() => {
-            speakWithWebSpeech(transcript, copy.speechLocale);
+          if (voiceCacheRef.current.size >= 24) {
+            const firstKey = voiceCacheRef.current.keys().next().value;
+            if (firstKey) voiceCacheRef.current.delete(firstKey);
+          }
+          voiceCacheRef.current.set(cacheKey, {
+            transcript,
+            audioBase64: data.audioBase64,
+            mimeType: data.mimeType || 'audio/wav',
           });
-        } else if (transcript) {
-          speakWithWebSpeech(transcript, copy.speechLocale);
+          await startWavPlayback(data.audioBase64, data.mimeType, transcript);
         } else {
-          setVoiceState('idle');
+          speakWithWebSpeech(
+            transcript,
+            copy.speechLocale,
+            selectedVoice,
+            data.ttsError || 'Switched to calm device voice.'
+          );
         }
       } catch {
-        setVoiceState('idle');
+        if (voicePlaySeqRef.current !== seq) return;
+        setLastTranscript((prev) => prev || fallbackText);
+        speakWithWebSpeech(
+          fallbackText,
+          copy.speechLocale,
+          selectedVoice,
+          'Network busy — speaking with calm device voice.'
+        );
       }
     },
     [
@@ -327,6 +499,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       family,
       lang,
       prayersCompletedToday,
+      selectedVoice,
       speakWithWebSpeech,
       stopSpeaking,
       studyMinutesToday,
@@ -437,8 +610,13 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
           {/* Hub Controls */}
           <div className="flex items-center gap-2 shrink-0">
+            <ParentAlertsBellButton
+              compact
+              unreadCount={unreadAlertsCount}
+              onClick={handleOpenAlertsCenter}
+            />
             <PWAInstallButton />
-            <AppGuideButton compactOnMobile />
+            <TutorialVideoHeaderLink />
             <ThemeToggleButton />
             <button
               type="button"
@@ -477,6 +655,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             >
               <ShieldCheck className="w-4 h-4" />
               {copy.overviewTab}
+              {unreadAlertsCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold tabular-nums">
+                  {unreadAlertsCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -826,9 +1009,42 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
               {/* Zero-Reading Voice Summary Player */}
               <section className="lg:col-span-6 bg-[#065F46] islamic-lattice-emerald text-white rounded-3xl p-7 sm:p-8 flex flex-col items-center justify-between text-center shadow-sm">
-                <p className="text-xs font-medium text-amber-300">
-                  Zero-Reading Voice Hub · {copy.nativeLabel}
-                </p>
+                <div className="w-full flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-amber-300">
+                    Zero-Reading Voice Hub · {copy.nativeLabel}
+                  </p>
+                  <div className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-emerald-100">
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>Voice:</span>
+                      <select
+                        aria-label="Select Voice Summary narrator"
+                        value={selectedVoice}
+                        onChange={(e) =>
+                          handleVoiceChange(e.target.value as ParentVoiceId)
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-black/25 border border-white/20 text-white text-xs font-semibold focus:outline-none focus:border-amber-300 cursor-pointer"
+                      >
+                        {PARENT_VOICE_OPTIONS.map((v) => (
+                          <option
+                            key={v.id}
+                            value={v.id}
+                            className="bg-[#064E3B] text-white"
+                          >
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={voiceState === 'loading'}
+                      onClick={() => void playVoiceAnnouncement('daily')}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {voiceState === 'playing' ? 'Stop' : 'Test'}
+                    </button>
+                  </div>
+                </div>
 
                 <div className="my-6 relative flex items-center justify-center">
                   {/* Animated Concentric Voice Waves when speaking */}
@@ -844,7 +1060,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     disabled={voiceState === 'loading'}
                     onClick={() => void playVoiceAnnouncement('daily')}
                     aria-label={copy.playSummary}
-                    className="relative z-10 w-40 h-40 rounded-full bg-white text-[#065F46] hover:bg-emerald-50 active:scale-[0.97] shadow-xl flex flex-col items-center justify-center gap-2 px-4 transition-all focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
+                    className="relative z-10 w-40 h-40 rounded-full bg-white text-[#065F46] hover:bg-emerald-50 active:scale-[0.97] shadow-xl flex flex-col items-center justify-center gap-2 px-4 transition-all focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 cursor-pointer"
                   >
                     {voiceState === 'playing' ? (
                       <>
@@ -874,6 +1090,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
                 <div className="space-y-3 max-w-md w-full">
                   <p className="text-xs text-emerald-100">{copy.voiceHint}</p>
+                  {voiceNotice && (
+                    <p className="text-[11px] text-amber-200 bg-black/20 border border-amber-300/30 rounded-xl px-3 py-1.5">
+                      {voiceNotice}
+                    </p>
+                  )}
                   {lastTranscript && (
                     <p className="text-sm text-white bg-white/10 border border-white/15 rounded-2xl px-4 py-3 leading-relaxed">
                       &ldquo;{lastTranscript}&rdquo;
@@ -974,13 +1195,25 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               }
             />
 
-            {/* Weekly "Sunday Report Card" (Sulafat Multilingual Audio + WhatsApp Share) */}
+            {/* Parent Activity & Content Alerts Center */}
+            <ParentAlertsCenter
+              family={family}
+              actorUid={actorUid}
+              language={lang}
+              alerts={mergedAlerts}
+              onAlertsChanged={refreshLocalAlerts}
+            />
+
+            {/* Weekly "Sunday Report Card" (Multilingual Audio + WhatsApp Share) */}
             <SundayReportCard
               family={family}
               language={lang}
               events={events}
               examPlans={examPlans}
               toolkit={toolkit}
+              contentAlerts={mergedAlerts}
+              voiceName={selectedVoice}
+              onVoiceChange={handleVoiceChange}
             />
 
             {/* Family Barakah Streaks & Sadaqah Challenge */}
@@ -1001,6 +1234,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               schedules={schedules}
               safePlaces={safePlaces}
               engagement={engagement}
+              voiceName={selectedVoice}
             />
 
             {/* Assign Today's Work / Unlock Gate (Homework-First App Lock) */}

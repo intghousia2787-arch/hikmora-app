@@ -59,6 +59,7 @@ export default defineConfig(() => {
             /^\/api\//,
             /^\/__\//,
             /^\/privacy-policy\.html$/,
+            /^\/tutorial\.mp4$/,
             /^\/\.well-known\//,
           ],
           runtimeCaching: [

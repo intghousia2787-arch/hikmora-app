@@ -1,6 +1,6 @@
 {
   "name": "Hikmora",
   "description": "An ethical Halal Family & Student Learning Ecosystem for Classes 6-12 with guided AI tutoring, automatic Salah pauses, SOS safety shield, and multilingual voice summaries.",
-  "requestFramePermissions": ["geolocation", "camera"],
+  "requestFramePermissions": ["geolocation", "camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

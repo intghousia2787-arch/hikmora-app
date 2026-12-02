@@ -316,3 +316,34 @@ export interface ExamPlan {
   updatedAt?: Timestamp;
 }
 
+export type ParentAlertType =
+  | 'Unapproved Video / Reels Attempt'
+  | 'Unsafe Search'
+  | 'Left Study Tab';
+
+export type ParentAlertSource =
+  | 'Safe Video Vault'
+  | 'AI Tutor'
+  | 'Study Lock'
+  | 'Parent Test';
+
+export type ParentAlertStatus = 'unread' | 'reviewed';
+
+export interface ParentContentAlert {
+  id: string;
+  familyCode: string;
+  parentUid?: string;
+  studentUid?: string;
+  actorUid?: string;
+  studentName: string;
+  alertType: ParentAlertType;
+  queryOrTitle: string;
+  source: ParentAlertSource;
+  reason: string;
+  timestamp: string;
+  status: ParentAlertStatus;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+

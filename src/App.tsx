@@ -4,6 +4,7 @@ import { auth } from './lib/firebase';
 import {
   normalizeToolkitForToday,
   subscribeApprovedVideos,
+  subscribeContentAlerts,
   subscribeEngagementState,
   subscribeExamPlans,
   subscribeFamily,
@@ -22,6 +23,7 @@ import type {
   ExamPlan,
   FamilyDoc,
   FamilyEvent,
+  ParentContentAlert,
   SafePlace,
   ScheduleItem,
   TeachBackNote,
@@ -36,7 +38,7 @@ import { ParentDashboard } from './components/ParentDashboard';
 import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
 import { StudentDashboard } from './components/StudentDashboard';
 import { OfflineIndicator } from './components/PWAInstallControls';
-import { TutorialProvider } from './components/WelcomeTutorialModal';
+import { TutorialVideoProvider } from './components/TutorialVideoModal';
 import { ThemeProvider } from './lib/theme';
 
 type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent';
@@ -55,6 +57,7 @@ function HikmoraApp() {
   const [rawToolkit, setRawToolkit] = useState<ToolkitState | null>(null);
   const [approvedVideos, setApprovedVideos] = useState<ApprovedVideo[]>([]);
   const [examPlans, setExamPlans] = useState<ExamPlan[]>([]);
+  const [contentAlerts, setContentAlerts] = useState<ParentContentAlert[]>([]);
 
   const [screen, setScreen] = useState<AppScreen>('splash');
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
@@ -100,6 +103,7 @@ function HikmoraApp() {
         setRawToolkit(null);
         setApprovedVideos([]);
         setExamPlans([]);
+        setContentAlerts([]);
       }
     });
     return () => unsub();
@@ -136,6 +140,7 @@ function HikmoraApp() {
       setRawToolkit(null);
       setApprovedVideos([]);
       setExamPlans([]);
+      setContentAlerts([]);
       return;
     }
     const isParentMember = family.parentUid === authUser.uid;
@@ -189,6 +194,12 @@ function HikmoraApp() {
       isParentMember,
       setExamPlans
     );
+    const unsubContentAlerts = subscribeContentAlerts(
+      family.familyCode,
+      authUser.uid,
+      isParentMember,
+      setContentAlerts
+    );
 
     return () => {
       unsubEvents();
@@ -200,6 +211,7 @@ function HikmoraApp() {
       unsubToolkit();
       unsubVideos();
       unsubExamPlans();
+      unsubContentAlerts();
     };
   }, [authReady, authUser, family?.familyCode, family?.parentUid]);
 
@@ -306,6 +318,7 @@ function HikmoraApp() {
           toolkit={normalizeToolkitForToday(rawToolkit, family)}
           approvedVideos={approvedVideos}
           examPlans={examPlans}
+          contentAlerts={contentAlerts}
           mapsApiKey={mapsApiKey}
           onSwitchToStudentMode={() => void handleSwitchToStudentFromParent()}
           onSignOut={() => void handleSignOut()}
@@ -320,9 +333,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <TutorialProvider>
+        <TutorialVideoProvider>
           <HikmoraApp />
-        </TutorialProvider>
+        </TutorialVideoProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

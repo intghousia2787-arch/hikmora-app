@@ -6,6 +6,7 @@ import {
   QARI_RECITERS,
   QURAN_JUZ_INDEX,
   QURAN_SURAH_INDEX,
+  resolveNawawiHadithAudioUrl,
   SEEDED_DUAS,
   SEEDED_HADITH_ENTRIES,
   SEEDED_QURAN_CHAPTERS,
@@ -32,7 +33,7 @@ const AUDIO_CACHE_NAME = 'hikmora-quran-audio-v1';
 
 const LS_PREFIX = 'hikmora_lib_';
 
-export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Puck' | 'Achernar';
+export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
 export interface LibraryPreferences {
   language: LibraryLanguage;
@@ -271,6 +272,28 @@ export async function initializeOfflineLibrarySeeds(): Promise<void> {
     const num = Number(surahNumStr);
     if (!existingSurahs.has(String(num))) {
       await idbPut(STORE_QURAN, SEEDED_QURAN_CHAPTERS[num]);
+    } else if (num === 114) {
+      const cached114 = await idbGet<CachedSurahData>(STORE_QURAN, 114);
+      const hasTypo = cached114?.verses?.some(
+        (v) => v.numberInSurah === 4 && v.translations?.hi?.includes('شر')
+      );
+      if (cached114 && hasTypo) {
+        const fixed: CachedSurahData = {
+          ...cached114,
+          verses: cached114.verses.map((v) =>
+            v.numberInSurah === 4
+              ? {
+                  ...v,
+                  translations: {
+                    ...v.translations,
+                    hi: v.translations.hi.replace(/شر/g, 'शर'),
+                  },
+                }
+              : v
+          ),
+        };
+        await idbPut(STORE_QURAN, fixed);
+      }
     }
   }
 
@@ -677,8 +700,29 @@ export async function getCachedHadithCollection(
     STORE_HADITH,
     collectionId
   );
-  const entries = Array.isArray(cached?.entries) ? cached.entries : [];
-  if (cached && entries.length > 0) {
+  const rawEntries = Array.isArray(cached?.entries) ? cached.entries : [];
+  if (cached && rawEntries.length > 0) {
+    const seededAudioById = new Map<string, string>();
+    for (const s of SEEDED_HADITH_ENTRIES) {
+      if (s.audioUrl) seededAudioById.set(s.id, s.audioUrl);
+    }
+
+    let audioUpdated = false;
+    const entries = rawEntries.map((entry) => {
+      if (!entry || entry.audioUrl) return entry;
+      const seededUrl = seededAudioById.get(entry.id);
+      const nawawiUrl =
+        collectionId === 'nawawi'
+          ? resolveNawawiHadithAudioUrl(entry.hadithNumber)
+          : undefined;
+      const resolved = seededUrl || nawawiUrl;
+      if (resolved) {
+        audioUpdated = true;
+        return { ...entry, audioUrl: resolved };
+      }
+      return entry;
+    });
+
     const hasValidSections = Array.isArray(cached.sections);
     const sections = hasValidSections
       ? cached.sections
@@ -688,7 +732,7 @@ export async function getCachedHadithCollection(
       entries,
       sections,
     };
-    if (!hasValidSections) {
+    if (!hasValidSections || audioUpdated) {
       void idbPut(STORE_HADITH, normalized);
     }
     return normalized;
@@ -843,6 +887,10 @@ export async function downloadHadithCollectionForOffline(
       if (seededIds.has(id)) continue;
 
       const urText = urdByNum.get(item.hadithnumber);
+      const nawawiAudio =
+        collectionId === 'nawawi'
+          ? resolveNawawiHadithAudioUrl(item.hadithnumber)
+          : undefined;
       remoteEntries.push({
         id,
         collectionId,
@@ -858,6 +906,7 @@ export async function downloadHadithCollectionForOffline(
           en: cleanText,
           ...(urText ? { ur: urText.trim() } : {}),
         },
+        ...(nawawiAudio ? { audioUrl: nawawiAudio } : {}),
       });
     }
 
@@ -956,8 +1005,17 @@ function detectRepeatTarget(text: string): number | undefined {
 
 interface StoredDuasPack {
   packId: string;
+  version?: number;
   cachedAt: string;
   entries: DuaEntry[];
+}
+
+function normalizeHttpsAudioUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.startsWith('http://')) return `https://${trimmed.slice(7)}`;
+  return null;
 }
 
 export async function getExtendedDuas(): Promise<DuaEntry[]> {
@@ -966,8 +1024,19 @@ export async function getExtendedDuas(): Promise<DuaEntry[]> {
 }
 
 /**
+ * Returns true if a cached Hisn pack exists from before Qari audio URLs were persisted.
+ */
+export async function extendedDuasNeedAudioUpgrade(): Promise<boolean> {
+  const pack = await idbGet<StoredDuasPack>(STORE_DUAS, 'hisn_extended');
+  if (!pack || !Array.isArray(pack.entries) || pack.entries.length === 0) {
+    return false;
+  }
+  return (pack.version ?? 1) < 2 || !pack.entries.some((e) => e.audioUrls && e.audioUrls.length > 0);
+}
+
+/**
  * Downloads the complete Hisn al-Muslim supplications pack (with server proxy fallback)
- * and persists it into IndexedDB for offline access.
+ * including authentic Arabic Qari MP3 URLs, and persists it into IndexedDB for offline access.
  */
 export async function downloadExtendedDuasForOffline(): Promise<{
   entries: DuaEntry[];
@@ -982,7 +1051,8 @@ export async function downloadExtendedDuasForOffline(): Promise<{
         'https://cdn.jsdelivr.net/gh/wafaaelmaandy/Hisn-Muslim-Json@master/husn_en.json'
       );
       if (cdnRes.ok) {
-        rawJson = await cdnRes.json();
+        const rawText = (await cdnRes.text()).replace(/^\uFEFF/, '');
+        rawJson = JSON.parse(rawText);
       }
     } catch {
       // Fall back to server proxy
@@ -991,7 +1061,8 @@ export async function downloadExtendedDuasForOffline(): Promise<{
     if (!rawJson) {
       const proxyRes = await fetch('/api/library/hisn-duas');
       if (proxyRes.ok) {
-        rawJson = await proxyRes.json();
+        const rawText = (await proxyRes.text()).replace(/^\uFEFF/, '');
+        rawJson = JSON.parse(rawText);
       }
     }
 
@@ -1006,11 +1077,13 @@ export async function downloadExtendedDuasForOffline(): Promise<{
     const root = rawJson as {
       English?: Array<{
         TITLE?: string;
+        AUDIO_URL?: string;
         TEXT?: Array<{
           ARABIC_TEXT?: string;
           LANGUAGE_ARABIC_TRANSLATED_TEXT?: string;
           TRANSLATED_TEXT?: string;
           REPEAT?: number;
+          AUDIO?: string;
         }>;
       }>;
     };
@@ -1021,6 +1094,7 @@ export async function downloadExtendedDuasForOffline(): Promise<{
       const title = (ch.TITLE || '').trim();
       if (!title) continue;
       const bucket = mapHisnCategoryToBucket(title);
+      const chapterAudio = normalizeHttpsAudioUrl(ch.AUDIO_URL);
       const items = Array.isArray(ch.TEXT) ? ch.TEXT : [];
 
       for (let dIdx = 0; dIdx < items.length; dIdx++) {
@@ -1030,6 +1104,8 @@ export async function downloadExtendedDuasForOffline(): Promise<{
         const translit = (item.LANGUAGE_ARABIC_TRANSLATED_TEXT || '').trim();
         if (!arabic && !en) continue;
         if (seededTitles.has(title.toLowerCase().slice(0, 18))) continue;
+
+        const itemAudio = normalizeHttpsAudioUrl(item.AUDIO) || chapterAudio;
 
         parsed.push({
           id: `hisn-${cIdx}-${dIdx}`,
@@ -1043,6 +1119,7 @@ export async function downloadExtendedDuasForOffline(): Promise<{
           arabic,
           transliteration: translit,
           translations: { en: en || translit },
+          ...(itemAudio ? { audioUrls: [itemAudio] } : {}),
         });
       }
     }
@@ -1053,6 +1130,7 @@ export async function downloadExtendedDuasForOffline(): Promise<{
 
     await idbPut<StoredDuasPack>(STORE_DUAS, {
       packId: 'hisn_extended',
+      version: 2,
       cachedAt: new Date().toISOString(),
       entries: parsed,
     });
@@ -1060,7 +1138,7 @@ export async function downloadExtendedDuasForOffline(): Promise<{
     return {
       entries: parsed,
       syncedOnline: true,
-      message: `Hisn al-Muslim pack cached (${parsed.length} additional supplications available offline).`,
+      message: `Hisn al-Muslim pack cached (${parsed.length} supplications with Arabic Qari audio).`,
     };
   } catch {
     return {
@@ -1084,11 +1162,10 @@ export function resolveAyahAudioUrl(
   return `https://cdn.islamic.network/quran/audio/${qari.bitrate}/${qari.id}/${globalAyahNumber}.mp3`;
 }
 
-export async function getPlayableAudioSrc(
-  qariId: string,
-  globalAyahNumber: number
+export async function getPlayableMediaUrl(
+  rawUrl: string
 ): Promise<{ src: string; isObjectUrl: boolean; cachedOffline: boolean }> {
-  const url = resolveAyahAudioUrl(qariId, globalAyahNumber);
+  const url = normalizeHttpsAudioUrl(rawUrl) || rawUrl;
   if (typeof caches !== 'undefined') {
     try {
       const cache = await caches.open(AUDIO_CACHE_NAME);
@@ -1101,11 +1178,28 @@ export async function getPlayableAudioSrc(
           cachedOffline: true,
         };
       }
+      // Best-effort background cache so repeat listens work offline without delaying start
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void fetch(url, { mode: 'cors' })
+          .then((res) => {
+            if (res.ok) return cache.put(url, res);
+            return undefined;
+          })
+          .catch(() => undefined);
+      }
     } catch {
       // Fallback to direct streaming URL
     }
   }
   return { src: url, isObjectUrl: false, cachedOffline: false };
+}
+
+export async function getPlayableAudioSrc(
+  qariId: string,
+  globalAyahNumber: number
+): Promise<{ src: string; isObjectUrl: boolean; cachedOffline: boolean }> {
+  const url = resolveAyahAudioUrl(qariId, globalAyahNumber);
+  return getPlayableMediaUrl(url);
 }
 
 export async function getAudioCacheIndex(): Promise<AudioCacheIndex> {
@@ -1220,13 +1314,18 @@ export async function getLibraryPreferences(): Promise<LibraryPreferences> {
     showTranslation:
       typeof saved.showTranslation === 'boolean' ? saved.showTranslation : true,
     fontSize: saved.fontSize || 'md',
-    selectedQari: saved.selectedQari || QARI_RECITERS[0].id,
+    selectedQari: QARI_RECITERS.some((q) => q.id === saved.selectedQari)
+      ? saved.selectedQari
+      : QARI_RECITERS[0].id,
     muftiVoice:
       saved.muftiVoice === 'Fenrir' ||
       saved.muftiVoice === 'Puck' ||
-      saved.muftiVoice === 'Achernar'
+      saved.muftiVoice === 'Kore' ||
+      saved.muftiVoice === 'Zephyr'
         ? saved.muftiVoice
-        : 'Charon',
+        : (saved.muftiVoice as string) === 'Achernar'
+          ? 'Zephyr'
+          : 'Charon',
   };
 }
 

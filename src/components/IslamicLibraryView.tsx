@@ -43,6 +43,7 @@ import {
   type DuaEntry,
   type HadithCategory,
   type HadithCollectionId,
+  type HadithEntry,
   type LibraryFontSize,
   type LibraryLanguage,
   type QuranVerse,
@@ -54,6 +55,7 @@ import {
   downloadHadithCollectionForOffline,
   downloadSurahAudioForOffline,
   downloadSurahForOffline,
+  extendedDuasNeedAudioUpgrade,
   getCachedAudioSurahs,
   getCachedHadithCollection,
   getCachedSurah,
@@ -65,8 +67,10 @@ import {
   getOfflineHadithCollectionIds,
   getOfflineSurahNumbers,
   getPlayableAudioSrc,
+  getPlayableMediaUrl,
   getTasbihCounts,
   initializeOfflineLibrarySeeds,
+  resolveAyahAudioUrl,
   saveLastRead,
   saveLibraryBookmarks,
   saveLibraryPreferences,
@@ -77,9 +81,10 @@ import {
   type MuftiVoiceId,
 } from '../lib/offlineLibraryDb';
 import {
-  MUFTI_VOICE_OPTIONS,
   playAudioPayload,
+  playSequentialAudioUrls,
   preparePlayableAudio,
+  qariIdToVoiceId,
   speakSegmentedBrowserVoice,
   stopAllBrowserSpeech,
   type ActiveAudioHandle,
@@ -136,9 +141,7 @@ const FONT_SIZE_CLASSES: Record<
 const FONT_SIZE_ORDER: LibraryFontSize[] = ['sm', 'md', 'lg', 'xl'];
 const HADITH_PAGE_SIZE = 25;
 
-const MUFTI_VOICES = MUFTI_VOICE_OPTIONS;
-
-const MUFTI_AUDIO_CACHE = new Map<
+const QARI_TTS_CACHE = new Map<
   string,
   { audioBase64: string; mimeType: string }
 >();
@@ -290,6 +293,20 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       setLastRead(savedLastRead);
       setTasbihCounts(savedTasbih);
       setExtendedDuas(savedExtendedDuas);
+
+      // Silently upgrade previously cached Hisn al-Muslim pack so all 260+ duas include Qari MP3 URLs
+      if (
+        savedExtendedDuas.length > 0 &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        const needsUpgrade = await extendedDuasNeedAudioUpgrade();
+        if (needsUpgrade && active) {
+          const upgraded = await downloadExtendedDuasForOffline();
+          if (active && upgraded.syncedOnline && upgraded.entries.length > 0) {
+            setExtendedDuas(upgraded.entries);
+          }
+        }
+      }
     };
     void init();
     return () => {
@@ -399,11 +416,13 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
     setTtsNotice('');
   }, [activeTab, hadithCollection, stopTts]);
 
-  const handleUpdatePrefs = (patch: Partial<LibraryPreferences>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    void saveLibraryPreferences(next);
-  };
+  const handleUpdatePrefs = useCallback((patch: Partial<LibraryPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      void saveLibraryPreferences(next);
+      return next;
+    });
+  }, []);
 
   const handleRecordLastRead = (surahNum: number, ayahNum: number) => {
     const meta = QURAN_SURAH_INDEX[surahNum - 1];
@@ -526,32 +545,50 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
     options?: {
       kind?: 'hadith' | 'dua';
       arabicText?: string;
-      languageCode?: LibraryLanguage;
+      languageCode?: LibraryLanguage | 'ar';
       fallbackText?: string;
+      qariIdOverride?: string;
+      existingUnlockedAudio?: HTMLAudioElement | null;
+      skipToggle?: boolean;
     }
   ) => {
-    if (speakingId === id || ttsLoadingId === id) {
+    if (!options?.skipToggle && (speakingId === id || ttsLoadingId === id)) {
       stopTts();
       return;
     }
 
     // Unlock HTMLAudioElement synchronously inside gesture before awaiting fetch
-    const unlockedAudio = preparePlayableAudio();
+    const unlockedAudio = options?.existingUnlockedAudio ?? preparePlayableAudio();
 
     stopAudioRecitation();
     stopTts();
     setTtsNotice('');
 
-    const spoken = (text || options?.fallbackText || '').trim();
-    const arabicSnippet = prefs.showArabic ? (options?.arabicText || '').trim() : '';
-    if (!spoken && !arabicSnippet) return;
+    const spoken = (text || '').trim();
+    const arabicSnippet = (options?.arabicText || '').trim();
+    const fallbackSpoken = (options?.fallbackText || spoken || '').trim();
+    if (!spoken && !arabicSnippet && !fallbackSpoken) return;
 
-    const voiceId: MuftiVoiceId = prefs.muftiVoice || 'Charon';
-    const langCode: LibraryLanguage = options?.languageCode || prefs.language;
+    const qariId = options?.qariIdOverride || prefs.selectedQari || QARI_RECITERS[0].id;
+    const voiceId: MuftiVoiceId = qariIdToVoiceId(qariId);
+    const isArabicOnly = Boolean(arabicSnippet && !spoken);
+    const langCode: LibraryLanguage | 'ar' =
+      options?.languageCode || (isArabicOnly ? 'ar' : prefs.language);
     const kind = options?.kind || 'hadith';
-    const cacheKey = `${kind}:${id}:${langCode}:${voiceId}:${arabicSnippet ? 'ar' : 'tr'}`;
+    const cacheKey = `${kind}:${id}:${langCode}:${qariId}:${isArabicOnly ? 'ar' : 'tr'}`;
     const token = ttsTokenRef.current + 1;
     ttsTokenRef.current = token;
+
+    const triggerDeviceFallback = (noticeMsg: string) => {
+      speakWithBrowserFallback(
+        id,
+        fallbackSpoken,
+        isArabicOnly ? 'en-US' : locale,
+        voiceId,
+        arabicSnippet,
+        noticeMsg
+      );
+    };
 
     const playCachedOrFetched = async (
       audioBase64: string,
@@ -575,14 +612,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
         onError: () => {
           if (ttsTokenRef.current !== token) return;
           ttsHandleRef.current = null;
-          speakWithBrowserFallback(
-            id,
-            spoken,
-            locale,
-            voiceId,
-            arabicSnippet,
-            'Switched to calm Mufti scholar device voice.'
-          );
+          triggerDeviceFallback('Studio Qari voice busy — using calm device voice.');
         },
       });
       if (ttsTokenRef.current === token) {
@@ -592,7 +622,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       }
     };
 
-    const cachedPayload = MUFTI_AUDIO_CACHE.get(cacheKey);
+    const cachedPayload = QARI_TTS_CACHE.get(cacheKey);
     if (cachedPayload) {
       await playCachedOrFetched(
         cachedPayload.audioBase64,
@@ -602,14 +632,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
     }
 
     if (!isOnline) {
-      speakWithBrowserFallback(
-        id,
-        spoken,
-        locale,
-        voiceId,
-        arabicSnippet,
-        'Offline — speaking with calm Mufti scholar fallback voice.'
-      );
+      triggerDeviceFallback('Offline — speaking with calm device voice.');
       return;
     }
 
@@ -627,6 +650,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
           arabicText: arabicSnippet,
           kind,
           language: langCode,
+          qariId,
           voiceName: voiceId,
         }),
       });
@@ -638,26 +662,21 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       };
       if (ttsTokenRef.current !== token) return;
       if (!res.ok) {
-        throw new Error(payload.error || 'Mufti studio voice unavailable');
+        throw new Error(payload.error || 'Studio Qari voice unavailable');
       }
       if (!payload.audioBase64) {
-        speakWithBrowserFallback(
-          id,
-          spoken,
-          locale,
-          voiceId,
-          arabicSnippet,
-          payload.ttsError || 'Switched to calm Mufti scholar device voice.'
+        triggerDeviceFallback(
+          payload.ttsError || 'Studio Qari voice busy — using calm device voice.'
         );
         return;
       }
 
       const mimeType = payload.mimeType || 'audio/wav';
-      if (MUFTI_AUDIO_CACHE.size > 40) {
-        const firstKey = MUFTI_AUDIO_CACHE.keys().next().value;
-        if (firstKey) MUFTI_AUDIO_CACHE.delete(firstKey);
+      if (QARI_TTS_CACHE.size > 50) {
+        const firstKey = QARI_TTS_CACHE.keys().next().value;
+        if (firstKey) QARI_TTS_CACHE.delete(firstKey);
       }
-      MUFTI_AUDIO_CACHE.set(cacheKey, {
+      QARI_TTS_CACHE.set(cacheKey, {
         audioBase64: payload.audioBase64,
         mimeType,
       });
@@ -665,19 +684,177 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (ttsTokenRef.current !== token) return;
-      speakWithBrowserFallback(
-        id,
-        spoken,
-        locale,
-        voiceId,
-        arabicSnippet,
-        'Mufti studio voice busy — using calm Mufti device voice.'
-      );
+      triggerDeviceFallback('Studio Qari voice busy — using calm device voice.');
     } finally {
       if (ttsAbortRef.current === controller) {
         ttsAbortRef.current = null;
       }
     }
+  };
+
+  const handlePlayRecordedUrls = (
+    id: string,
+    urls: string[],
+    options: {
+      unlockedAudio: HTMLAudioElement | null;
+      notice?: string;
+      onFallback?: (unlockedAudio: HTMLAudioElement | null) => void;
+    }
+  ) => {
+    stopAudioRecitation();
+    stopTts();
+    setTtsNotice(options.notice || '');
+    setTtsLoadingId(id);
+    const token = ttsTokenRef.current + 1;
+    ttsTokenRef.current = token;
+
+    const handle = playSequentialAudioUrls(urls, {
+      unlockedAudio: options.unlockedAudio,
+      resolveUrl: getPlayableMediaUrl,
+      onPlay: () => {
+        if (ttsTokenRef.current !== token) return;
+        setTtsLoadingId(null);
+        setSpeakingId(id);
+      },
+      onEnded: () => {
+        if (ttsTokenRef.current !== token) return;
+        ttsHandleRef.current = null;
+        setSpeakingId(null);
+        setTtsLoadingId(null);
+      },
+      onError: () => {
+        if (ttsTokenRef.current !== token) return;
+        ttsHandleRef.current = null;
+        setSpeakingId(null);
+        setTtsLoadingId(null);
+        if (options.onFallback) {
+          options.onFallback(options.unlockedAudio);
+        } else {
+          setTtsNotice(
+            'Unable to stream Qari recitation while offline. Play once online to cache it.'
+          );
+        }
+      },
+    });
+    ttsHandleRef.current = handle;
+  };
+
+  const handlePreviewQari = (previewId: string, qariIdOverride?: string) => {
+    if (speakingId === previewId || ttsLoadingId === previewId) {
+      stopTts();
+      return;
+    }
+    const unlockedAudio = preparePlayableAudio();
+    const qariId = qariIdOverride || prefs.selectedQari || QARI_RECITERS[0].id;
+    const qari = QARI_RECITERS.find((q) => q.id === qariId) || QARI_RECITERS[0];
+    const bismillahUrl = resolveAyahAudioUrl(qari.id, 1);
+    handlePlayRecordedUrls(previewId, [bismillahUrl], {
+      unlockedAudio,
+      notice: `Previewing ${qari.name} (exact Quran Qari voice).`,
+      onFallback: () => {
+        setTtsNotice('Connect briefly to preview the Quran Qari audio.');
+      },
+    });
+  };
+
+  const handleListenDua = (dua: DuaEntry) => {
+    const id = `dua-${dua.id}`;
+    if (speakingId === id || ttsLoadingId === id) {
+      stopTts();
+      return;
+    }
+    const unlockedAudio = preparePlayableAudio();
+    const qariId = prefs.selectedQari || QARI_RECITERS[0].id;
+    const qari = QARI_RECITERS.find((q) => q.id === qariId) || QARI_RECITERS[0];
+
+    const fallbackToStudio = (reuseAudio: HTMLAudioElement | null) => {
+      void handleListenTts(id, '', 'ar-SA', {
+        kind: 'dua',
+        arabicText: dua.arabic,
+        languageCode: 'ar',
+        fallbackText: dua.translations[prefs.language] || dua.translations.en,
+        qariIdOverride: qariId,
+        existingUnlockedAudio: reuseAudio,
+        skipToggle: true,
+      });
+    };
+
+    if (dua.quranAyahs && dua.quranAyahs.length > 0) {
+      const urls = dua.quranAyahs.map(({ surah, ayah }) =>
+        resolveAyahAudioUrl(qariId, getGlobalAyahNumber(surah, ayah))
+      );
+      const first = dua.quranAyahs[0];
+      const last = dua.quranAyahs[dua.quranAyahs.length - 1];
+      const refLabel =
+        dua.quranAyahs.length > 1
+          ? `${first.surah}:${first.ayah}–${last.ayah}`
+          : `${first.surah}:${first.ayah}`;
+      handlePlayRecordedUrls(id, urls, {
+        unlockedAudio,
+        notice: `Reciting Quran ${refLabel} · ${qari.name}`,
+        onFallback: fallbackToStudio,
+      });
+      return;
+    }
+
+    if (dua.audioUrls && dua.audioUrls.length > 0) {
+      handlePlayRecordedUrls(id, dua.audioUrls, {
+        unlockedAudio,
+        notice: 'Playing authentic Arabic Qari recitation (Hisn al-Muslim).',
+        onFallback: fallbackToStudio,
+      });
+      return;
+    }
+
+    fallbackToStudio(unlockedAudio);
+  };
+
+  const handleListenHadith = (
+    hadith: HadithEntry,
+    displayText: string,
+    ttsLocale: string,
+    usesEnglishFallback: boolean
+  ) => {
+    const id = `hadith-${hadith.id}`;
+    if (speakingId === id || ttsLoadingId === id) {
+      stopTts();
+      return;
+    }
+    const unlockedAudio = preparePlayableAudio();
+    const qariId = prefs.selectedQari || QARI_RECITERS[0].id;
+
+    const fallbackToStudio = (reuseAudio: HTMLAudioElement | null) => {
+      if (hadith.arabic) {
+        void handleListenTts(id, '', 'ar-SA', {
+          kind: 'hadith',
+          arabicText: hadith.arabic,
+          languageCode: 'ar',
+          fallbackText: displayText,
+          qariIdOverride: qariId,
+          existingUnlockedAudio: reuseAudio,
+          skipToggle: true,
+        });
+      } else {
+        void handleListenTts(id, displayText, ttsLocale, {
+          kind: 'hadith',
+          languageCode: usesEnglishFallback ? 'en' : prefs.language,
+          qariIdOverride: qariId,
+          existingUnlockedAudio: reuseAudio,
+          skipToggle: true,
+        });
+      }
+    };
+
+    if (hadith.audioUrl) {
+      handlePlayRecordedUrls(id, [hadith.audioUrl], {
+        unlockedAudio,
+        notice: 'Playing authentic Arabic Hadith Qari recitation.',
+        onFallback: fallbackToStudio,
+      });
+      return;
+    }
+
+    fallbackToStudio(unlockedAudio);
   };
 
   const displayedVerses: DisplayedQuranVerse[] = useMemo(() => {
@@ -2175,51 +2352,45 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
                 <span className="font-semibold text-[#1C1917] dark:text-emerald-100">
-                  Mufti Voice:
+                  Quran Qari Voice:
                 </span>
                 <select
-                  aria-label="Select Mufti scholar voice for Hadith"
-                  value={prefs.muftiVoice || 'Charon'}
+                  aria-label="Select Quran Reciter (Qari) voice for Hadith"
+                  value={prefs.selectedQari}
                   onChange={(e) => {
-                    const nextMufti = e.target.value as MuftiVoiceId;
+                    const nextQari = e.target.value;
                     stopTts();
+                    stopAudioRecitation();
                     handleUpdatePrefs({
-                      muftiVoice: nextMufti,
+                      selectedQari: nextQari,
+                      muftiVoice: qariIdToVoiceId(nextQari),
                     });
-                    const chosenLabel =
-                      MUFTI_VOICES.find((m) => m.id === nextMufti)?.label ||
-                      nextMufti;
-                    setTtsNotice(`Selected ${chosenLabel}. Tap Listen or Test to hear.`);
+                    const chosen =
+                      QARI_RECITERS.find((q) => q.id === nextQari)?.name ||
+                      nextQari;
+                    setTtsNotice(`Qari voice synced with Quran: ${chosen}.`);
                   }}
-                  className="px-3 py-1.5 rounded-xl border border-[#B48A3E]/35 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-xs font-medium text-[#1C1917] dark:text-[#F8FAFC]"
+                  className="px-3 py-1.5 rounded-xl border border-[#B48A3E]/35 dark:border-[#F59E0B]/25 bg-white dark:bg-[#042F2E] text-xs font-medium text-[#1C1917] dark:text-[#F8FAFC] max-w-[240px]"
                 >
-                  {MUFTI_VOICES.map((mv) => (
-                    <option key={mv.id} value={mv.id}>
-                      {mv.label}
+                  {QARI_RECITERS.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.name} ({q.style})
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleListenTts(
-                      'mufti-preview-hadith',
-                      'Assalamu Alaikum. Verily, actions are judged by intentions, and every person shall be rewarded according to what they intended.',
-                      langMeta.speechLocale,
-                      {
-                        kind: 'hadith',
-                        arabicText: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ',
-                        languageCode: 'en',
-                      }
-                    )
-                  }
+                  onClick={() => handlePreviewQari('qari-preview-hadith')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/35 dark:border-[#F59E0B]/25 text-xs font-semibold text-[#065F46] dark:text-[#F59E0B] cursor-pointer"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  {speakingId === 'mufti-preview-hadith' ? 'Stop' : 'Test Voice'}
+                  {speakingId === 'qari-preview-hadith' ? 'Stop' : 'Test Qari'}
                 </button>
               </div>
             </div>
+            <p className="text-[11px] text-slate-600 dark:text-emerald-200/75">
+              Synced with your Quran tab reciter ({activeQari.name}). Authentic Arabic Qari recordings play for 40 Hadith Nawawi &amp; matching narrations; other Hadiths and meanings use calm Qari-styled narration.
+            </p>
           </div>
 
           {hadithStatusMsg && (
@@ -2293,36 +2464,75 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
                           </span>
                         </p>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleListenTts(ttsId, displayText, ttsLocale, {
-                              kind: 'hadith',
-                              arabicText: hadith.arabic,
-                              languageCode: usesEnglishFallback
-                                ? 'en'
-                                : prefs.language,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/25 dark:border-[#F59E0B]/20 text-[#1C1917] dark:text-emerald-100 text-xs font-semibold min-h-[34px] cursor-pointer"
-                        >
-                          {ttsLoadingId === ttsId ? (
-                            <>
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#065F46] dark:text-[#F59E0B]" />
-                              Loading Mufti...
-                            </>
-                          ) : speakingId === ttsId ? (
-                            <>
-                              <Square className="w-3 h-3 fill-current text-red-700 dark:text-red-400" />
-                              Stop
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
-                              Listen (Mufti)
-                            </>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleListenHadith(
+                                hadith,
+                                displayText,
+                                ttsLocale,
+                                usesEnglishFallback
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white text-xs font-semibold min-h-[34px] cursor-pointer"
+                          >
+                            {ttsLoadingId === ttsId ? (
+                              <>
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                Loading...
+                              </>
+                            ) : speakingId === ttsId ? (
+                              <>
+                                <Square className="w-3 h-3 fill-current" />
+                                Stop
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-3.5 h-3.5" />
+                                {hadith.audioUrl ? 'Listen (Qari)' : 'Recite Arabic'}
+                              </>
+                            )}
+                          </button>
+
+                          {displayText && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleListenTts(
+                                  `${ttsId}-meaning`,
+                                  displayText,
+                                  ttsLocale,
+                                  {
+                                    kind: 'hadith',
+                                    arabicText: '',
+                                    languageCode: usesEnglishFallback
+                                      ? 'en'
+                                      : prefs.language,
+                                  }
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/25 dark:border-[#F59E0B]/20 text-[#1C1917] dark:text-emerald-100 text-xs font-semibold min-h-[34px] cursor-pointer"
+                            >
+                              {ttsLoadingId === `${ttsId}-meaning` ? (
+                                <>
+                                  <RefreshCw className="w-3 h-3 animate-spin text-[#065F46] dark:text-[#F59E0B]" />
+                                  Loading...
+                                </>
+                              ) : speakingId === `${ttsId}-meaning` ? (
+                                <>
+                                  <Square className="w-3 h-3 fill-current text-red-700 dark:text-red-400" />
+                                  Stop
+                                </>
+                              ) : (
+                                <>
+                                  <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
+                                  Meaning
+                                </>
+                              )}
+                            </button>
                           )}
-                        </button>
+                        </div>
                       </div>
 
                       {prefs.showArabic && hadith.arabic && (
@@ -2423,45 +2633,40 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/30 dark:border-[#F59E0B]/25 text-xs">
                 <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
                 <select
-                  aria-label="Select Mufti scholar voice for Duas"
-                  value={prefs.muftiVoice || 'Charon'}
+                  aria-label="Select Quran Reciter (Qari) voice for Duas"
+                  value={prefs.selectedQari}
                   onChange={(e) => {
-                    const nextMufti = e.target.value as MuftiVoiceId;
+                    const nextQari = e.target.value;
                     stopTts();
+                    stopAudioRecitation();
                     handleUpdatePrefs({
-                      muftiVoice: nextMufti,
+                      selectedQari: nextQari,
+                      muftiVoice: qariIdToVoiceId(nextQari),
                     });
-                    const chosenLabel =
-                      MUFTI_VOICES.find((m) => m.id === nextMufti)?.label ||
-                      nextMufti;
-                    setTtsNotice(`Selected ${chosenLabel}. Tap Listen or Test to hear.`);
+                    const chosen =
+                      QARI_RECITERS.find((q) => q.id === nextQari)?.name ||
+                      nextQari;
+                    setTtsNotice(`Qari voice synced with Quran: ${chosen}.`);
                   }}
-                  className="bg-transparent text-xs font-semibold text-[#1C1917] dark:text-[#F8FAFC] focus:outline-none"
+                  className="bg-transparent text-xs font-semibold text-[#1C1917] dark:text-[#F8FAFC] focus:outline-none max-w-[205px]"
                 >
-                  {MUFTI_VOICES.map((mv) => (
-                    <option key={mv.id} value={mv.id}>
-                      {mv.label}
+                  {QARI_RECITERS.map((q) => (
+                    <option
+                      key={q.id}
+                      value={q.id}
+                      className="bg-white dark:bg-[#042F2E] text-[#1C1917] dark:text-[#F8FAFC]"
+                    >
+                      {q.name}
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleListenTts(
-                      'mufti-preview-dua',
-                      'My Lord, increase me in beneficial knowledge, calmness, and wisdom.',
-                      langMeta.speechLocale,
-                      {
-                        kind: 'dua',
-                        arabicText: 'رَبِّ زِدْنِي عِلْمًا',
-                        languageCode: 'en',
-                      }
-                    )
-                  }
+                  onClick={() => handlePreviewQari('qari-preview-dua')}
                   className="ml-1 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#064E3B] border border-[#B48A3E]/30 dark:border-[#F59E0B]/30 text-[11px] font-semibold text-[#065F46] dark:text-[#F59E0B] cursor-pointer"
                 >
                   <Volume2 className="w-3 h-3" />
-                  {speakingId === 'mufti-preview-dua' ? 'Stop' : 'Test'}
+                  {speakingId === 'qari-preview-dua' ? 'Stop' : 'Test Qari'}
                 </button>
               </div>
               <div className="relative w-full sm:w-52">
@@ -2491,6 +2696,10 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
               </button>
             </div>
           </div>
+
+          <p className="text-[11px] text-slate-600 dark:text-emerald-200/75">
+            Uses your selected Quran Qari ({activeQari.name}) for Quranic duas and authentic Arabic Qari recordings for Hisn al-Muslim supplications. Tap &ldquo;Meaning&rdquo; on any card to hear the calm translation in {langMeta.label}.
+          </p>
 
           {duaStatusMsg && (
             <p className="p-3 rounded-xl bg-emerald-50 dark:bg-[#042F2E] border border-emerald-200 dark:border-[#F59E0B]/30 text-xs text-[#065F46] dark:text-amber-300 font-medium">
@@ -2565,35 +2774,65 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() =>
-                            void handleListenTts(ttsId, translationText, ttsLocale, {
-                              kind: 'dua',
-                              arabicText: dua.arabic,
-                              languageCode:
-                                prefs.language !== 'en' && !localized
-                                  ? 'en'
-                                  : prefs.language,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/25 dark:border-[#F59E0B]/20 text-[#1C1917] dark:text-emerald-100 text-xs font-semibold min-h-[34px] cursor-pointer"
+                          onClick={() => handleListenDua(dua)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#065F46] hover:bg-emerald-900 dark:bg-[#F59E0B] dark:text-slate-950 text-white text-xs font-semibold min-h-[34px] cursor-pointer"
                         >
                           {ttsLoadingId === ttsId ? (
                             <>
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#065F46] dark:text-[#F59E0B]" />
-                              Loading Mufti...
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              Loading...
                             </>
                           ) : speakingId === ttsId ? (
                             <>
-                              <Square className="w-3 h-3 fill-current text-red-700 dark:text-red-400" />
+                              <Square className="w-3 h-3 fill-current" />
                               Stop
                             </>
                           ) : (
                             <>
-                              <Volume2 className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
-                              Listen (Mufti)
+                              <Volume2 className="w-3.5 h-3.5" />
+                              Listen (Qari)
                             </>
                           )}
                         </button>
+
+                        {translationText && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleListenTts(
+                                `${ttsId}-meaning`,
+                                translationText,
+                                ttsLocale,
+                                {
+                                  kind: 'dua',
+                                  arabicText: '',
+                                  languageCode:
+                                    prefs.language !== 'en' && !localized
+                                      ? 'en'
+                                      : prefs.language,
+                                }
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F6F1E7] dark:bg-[#042F2E] border border-[#B48A3E]/25 dark:border-[#F59E0B]/20 text-[#1C1917] dark:text-emerald-100 text-xs font-semibold min-h-[34px] cursor-pointer"
+                          >
+                            {ttsLoadingId === `${ttsId}-meaning` ? (
+                              <>
+                                <RefreshCw className="w-3 h-3 animate-spin text-[#065F46] dark:text-[#F59E0B]" />
+                                Loading...
+                              </>
+                            ) : speakingId === `${ttsId}-meaning` ? (
+                              <>
+                                <Square className="w-3 h-3 fill-current text-red-700 dark:text-red-400" />
+                                Stop
+                              </>
+                            ) : (
+                              <>
+                                <Headphones className="w-3.5 h-3.5 text-[#065F46] dark:text-[#F59E0B]" />
+                                Meaning
+                              </>
+                            )}
+                          </button>
+                        )}
 
                         <button
                           type="button"

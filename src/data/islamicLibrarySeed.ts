@@ -83,6 +83,7 @@ export interface HadithEntry {
   grade: string;
   arabic: string;
   translations: Partial<Record<LibraryLanguage, string>> & { en: string };
+  audioUrl?: string;
 }
 
 export interface CachedHadithCollection {
@@ -112,6 +113,18 @@ export interface DuaEntry {
   arabic: string;
   transliteration: string;
   translations: Partial<Record<LibraryLanguage, string>> & { en: string };
+  /** Exact Quran ayahs recited directly by the user's selected Qari from the Quran tab. */
+  quranAyahs?: Array<{ surah: number; ayah: number }>;
+  /** Verified authentic Arabic Qari MP3 recitation clips (played sequentially when >1). */
+  audioUrls?: string[];
+}
+
+export function resolveNawawiHadithAudioUrl(
+  hadithNumber: string | number
+): string | undefined {
+  const num = Number(hadithNumber);
+  if (!Number.isInteger(num) || num < 1 || num > 42) return undefined;
+  return `https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_${String(num).padStart(2, '0')}.mp3`;
 }
 
 export const LIBRARY_LANGUAGE_INFO: Record<
@@ -961,7 +974,7 @@ export const SEEDED_QURAN_CHAPTERS: Record<number, CachedSurahData> = {
         translations: {
           en: 'From the evil of the retreating whisperer —',
           ur: 'وسوسہ ڈالنے والے پیچھے ہٹنے والے کے شر سے',
-          hi: 'बुरा विचार डालने वाले, पीछे हटने वाले (शैतान) के شر से',
+          hi: 'बुरा विचार डालने वाले, पीछे हटने वाले (शैतान) के शर से',
           te: 'చెడు ఆలోచనలు వేసి వెనుదిరిగే వాని కీడు నుండి,',
         },
       },
@@ -1013,6 +1026,7 @@ export const SEEDED_HADITH_ENTRIES: HadithEntry[] = [
       hi: 'सभी कर्मों का दारोमदार नीयतों पर है और हर व्यक्ति को वही मिलेगा जिसकी उसने नीयत की।',
       te: 'కర్మలన్నీ సంకల్పాల (నియ్యత్) పైనే ఆధారపడి ఉంటాయి మరియు ప్రతి వ్యక్తికీ తాను సంకల్పించినదే లభిస్తుంది.',
     },
+    audioUrl: 'https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_01.mp3',
   },
   {
     id: 'bukhari-527',
@@ -1175,6 +1189,7 @@ export const SEEDED_HADITH_ENTRIES: HadithEntry[] = [
       hi: 'तुम जहाँ कहीं भी रहो अल्लाह से डरो, बुराई के बाद नेकी करो वह उसे मिटा देगी, और लोगों के साथ अच्छे आचरण से पेश आओ।',
       te: 'మీరు ఎక్కడ ఉన్నా అల్లాహ్ పట్ల భయభక్తులు కలిగి ఉండండి, చెడు తర్వాత మంచి కార్యం చేయండి అది దానిని తుడిచివేస్తుంది, మరియు ప్రజలతో ఉత్తమ నడవడికతో వ్యవహరించండి.',
     },
+    audioUrl: 'https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_18.mp3',
   },
   {
     id: 'tirmidhi-1900',
@@ -1265,6 +1280,7 @@ export const SEEDED_HADITH_ENTRIES: HadithEntry[] = [
       hi: 'जो व्यक्ति अल्लाह और आख़िरत के दिन पर ईमान रखता है, उसे चाहिए कि भली बात कहे या चुप रहे।',
       te: 'అల్లాహ్ మరియు అంతిమ దినంపై విశ్వాసం ఉన్నవారు మంచి మాటలు మాట్లాడాలి లేదా మౌనంగా ఉండాలి.',
     },
+    audioUrl: 'https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_15.mp3',
   },
   {
     id: 'nawawi-19',
@@ -1283,6 +1299,7 @@ export const SEEDED_HADITH_ENTRIES: HadithEntry[] = [
       hi: 'ऐ नौजवान! मैं तुम्हें कुछ बातें सिखाता हूँ: अल्लाह के हुक्म की हिफ़ाज़त करो वह तुम्हारी हिफ़ाज़त करेगा, अल्लाह का ध्यान रखो तुम उसे अपने सामने पाओगे।',
       te: 'ఓ బాలుడా! నేను నీకు కొన్ని మాటలు నేర్పుతున్నాను: అల్లాహ్ ఆజ్ఞలను కాపాడుకో, ఆయన నిన్ను రక్షిస్తాడు. అల్లాహ్‌ను స్మరిస్తే ఆయన్ను నీ ముందే పొందుతావు.',
     },
+    audioUrl: 'https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_19.mp3',
   },
   {
     id: 'nawawi-36',
@@ -1301,6 +1318,7 @@ export const SEEDED_HADITH_ENTRIES: HadithEntry[] = [
       hi: 'जो किसी मोमिन की दुनिया की तकलीफ़ दूर करेगा, अल्लाह क़ियामत के दिन उसकी तकलीफ़ दूर करेगा, और जो ज्ञान की राह पर चले अल्लाह जन्नत की राह आसान कर देता है।',
       te: 'ఈ లోకంలో ఒక విశ్వాసి కష్టాన్ని ఎవరు దూరం చేస్తారో, ప్రళయ దినాన వారి కష్టాన్ని అల్లాహ్ దూరం చేస్తాడు; జ్ఞానం కోసం నడిచేవారికి స్వర్గ మార్గం సులభమవుతుంది.',
     },
+    audioUrl: 'https://raw.githubusercontent.com/uthumany/audio-hosting/main/hadith_36.mp3',
   },
 ];
 
@@ -1320,6 +1338,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'अल्लाह पवित्र है, सारी प्रशंसा अल्लाह के लिए है, और अल्लाह सबसे महान है।',
       te: 'అల్లాహ్ పవిత్రుడు, సమస్త స్తోత్రాలు అల్లాహ్‌కే చెందుతాయి, అల్లాహ్ అత్యంత గొప్పవాడు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/69.mp3'],
   },
   {
     id: 'dua-istighfar-100',
@@ -1335,6 +1354,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'मैं अल्लाह से क्षमा मांगता हूँ और उसी की ओर तौबा करता हूँ।',
       te: 'నేను అల్లాహ్ క్షమాపణ కోరుతూ ఆయన వైపు పశ్చాత్తాపంతో మరలుతున్నాను.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/96.mp3'],
   },
   {
     id: 'dua-protection-morning-evening',
@@ -1351,6 +1371,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'उस अल्लाह के नाम से जिसके नाम के साथ धरती और आकाश की कोई चीज़ नुकसान नहीं पहुंचा सकती, और वह सब कुछ सुनने और जानने वाला है।',
       te: 'అల్లాహ్ పేరుతో (రక్షణ కోరుతున్నాను); ఆయన పేరుతో ఉన్నప్పుడు భూమిలో గానీ, ఆకాశంలో గానీ ఏదీ హాని చేయలేదు; మరియు ఆయన సర్వము వినేవాడు, సర్వజ్ఞుడు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/86.mp3'],
   },
   {
     id: 'dua-contentment',
@@ -1367,6 +1388,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'मैं अल्लाह के रब होने, इस्लाम के दीन होने और मुहम्मद ﷺ के नबी होने पर राज़ी हूँ।',
       te: 'అల్లాహ్ నా ప్రభువుగా, ఇస్లాం నా ధర్మంగా మరియు ముహమ్మద్ (స) నా ప్రవక్తగా ఉండటంపై నేను సంతోషంతో సంతృప్తి చెందాను.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/87.mp3'],
   },
 
   // 2. Wudu, Adhan & Salah Duas
@@ -1384,6 +1406,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'मैं गवाही देता हूँ कि अल्लाह के सिवा कोई माबूद नहीं वह अकेला है उसका कोई साझी नहीं, और मुहम्मद ﷺ उसके बंदे और रसूल हैं।',
       te: 'అల్లాహ్ తప్ప వేరే ఆరాధ్యుడు లేడని, ఆయన ఏకైకుడని మరియు ఆయనకు భాగస్వామి ఎవరూ లేరని, మరియు ముహమ్మద్ (స) ఆయన దాసుడు మరియు ప్రవక్త అని నేను సాక్ష్యం ఇస్తున్నాను.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/13.mp3'],
   },
   {
     id: 'dua-after-adhan',
@@ -1399,6 +1422,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! इस पूर्ण पुकार और क़ायम होने वाली नमाज़ के रब, मुहम्मद ﷺ को वसीला और श्रेष्ठता प्रदान कर।',
       te: 'ఓ అల్లాహ్! ఈ పరిపూర్ణమైన పిలుపుకు మరియు స్థాపించబడే నమాజ్‌కు ప్రభువైనవాడా, ముహమ్మద్ (స) వారికి వసీలా మరియు శ్రేష్ఠతను ప్రసాదించు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/25.mp3'],
   },
   {
     id: 'dua-ruku-sujood',
@@ -1414,6 +1438,10 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'पवित्र है मेरा रब महानतम (रुकू) · पवित्र है मेरा रब सर्वोच्च (सजदा)।',
       te: 'మహోన్నతుడైన నా ప్రభువు పవిత్రుడు (రుకూ) · సర్వోన్నతుడైన నా ప్రభువు పవిత్రుడు (సజ్దా).',
     },
+    audioUrls: [
+      'https://www.hisnmuslim.com/audio/ar/33.mp3',
+      'https://www.hisnmuslim.com/audio/ar/41.mp3',
+    ],
   },
   {
     id: 'dua-tashahhud-qunoot',
@@ -1429,6 +1457,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! मुझे उन लोगों में हिदायत दे जिन्हें तूने हिदायत दी, मुझे आफ़ियत दे, और मेरा संरक्षक बन जा।',
       te: 'ఓ అల్లాహ్! నీవు సన్మార్గం చూపిన వారిలో నన్ను చేర్చు, నీవు ఆరోగ్యభద్రత ప్రసాదించిన వారిలో నన్ను ఉంచు మరియు నీ సంరక్షణలో నన్ను తీసుకో.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/116.mp3'],
   },
   {
     id: 'dua-after-salah',
@@ -1445,6 +1474,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'मैं अल्लाह से क्षमा मांगता हूँ (तीन बार)। ऐ अल्लाह! तू शांति वाला है और तुझ ही से शांति है, तू बरकत वाला है ऐ महिमा और सम्मान के स्वामी।',
       te: 'నేను అల్లాహ్ క్షమాపణ కోరుతున్నాను (3 సార్లు). ఓ అల్లాహ్! నీవు శాంతి స్వరూపుడవు, నీ నుండే శాంతి కలుగుతుంది. ఓ ఘనత మరియు గౌరవ అధిపతీ, నీవు శుభప్రదుడవు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/66.mp3'],
   },
 
   // 3. Student, Knowledge & Exam Duas
@@ -1461,6 +1491,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ मेरे रब! मेरे ज्ञान में वृद्धि कर।',
       te: 'ఓ నా ప్రభూ! నా జ్ఞానాన్ని పెంచు.',
     },
+    quranAyahs: [{ surah: 20, ayah: 114 }],
   },
   {
     id: 'dua-focus-clarity',
@@ -1476,6 +1507,12 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ मेरे रब! मेरा सीना खोल दे, मेरा काम आसान कर दे, और मेरी ज़बान की गांठ खोल दे ताकि लोग मेरी बात समझ सकें।',
       te: 'ఓ నా ప్రభూ! నా హృదయాన్ని విశాలపరుచు, నా పనిని సులభతరం చేయు, మరియు ప్రజలు నా మాటను అర్థం చేసుకునేలా నా నాలుక ముడిని విప్పు.',
     },
+    quranAyahs: [
+      { surah: 20, ayah: 25 },
+      { surah: 20, ayah: 26 },
+      { surah: 20, ayah: 27 },
+      { surah: 20, ayah: 28 },
+    ],
   },
   {
     id: 'dua-exam-ease',
@@ -1491,6 +1528,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! कोई काम आसान नहीं सिवाय उसके जिसे तू आसान कर दे, और जब तू चाहे तो कठिनाई को भी आसान बना देता है।',
       te: 'ఓ అల్లాహ్! నీవు సులభం చేసినదే తప్ప మరేదీ సులభం కాదు; నీవు తలుచుకుంటే కష్టమైనదాన్ని కూడా సులభం చేస్తావు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/139.mp3'],
   },
   {
     id: 'dua-beneficial-knowledge',
@@ -1506,6 +1544,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! मैं तुझसे लाभदायक ज्ञान, पवित्र रोज़ी और स्वीकार किए जाने वाले कर्म मांगता हूँ।',
       te: 'ఓ అల్లాహ్! ఉపయోగకరమైన జ్ఞానాన్ని, పవిత్రమైన జీవనోపాధిని మరియు నీవు ఆమోదించే సత్కార్యాన్ని ప్రసాదించమని నిన్ను కోరుతున్నాను.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/95.mp3'],
   },
 
   // 4. Home, Sleep, Eating & Travel Duas
@@ -1522,6 +1561,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'सारी तारीफ़ अल्लाह के लिए है जिसने हमें मृत्यु (नींद) के बाद जीवन दिया और उसी की ओर लौटकर जाना है।',
       te: 'మనకు మరణం (నిద్ర) తర్వాత మళ్లీ ప్రాణం పోసిన అల్లాహ్‌కే సమస్త స్తోత్రాలు; ఆయన వైపే మన పునరుత్థానం.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/1.mp3'],
   },
   {
     id: 'dua-before-sleep',
@@ -1536,6 +1576,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! तेरे ही नाम के साथ मैं मरता (सोता) हूँ और जीवित होता हूँ।',
       te: 'ఓ అల్లాహ్! నీ నామంతోనే నేను నిద్రపోతున్నాను (మరణిస్తున్నాను) మరియు మేల్కొంటాను (జీవిస్తాను).',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/105.mp3'],
   },
   {
     id: 'dua-before-eating',
@@ -1550,6 +1591,10 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'अल्लाह के नाम से · सारी प्रशंसा अल्लाह के लिए है जिसने मुझे यह खिलाया और बिना मेरी किसी शक्ति के मुझे प्रदान किया।',
       te: 'అల్లాహ్ పేరుతో (తినే ముందు) · నా స్వశక్తి ఏమీ లేకుండానే నాకు ఈ ఆహారాన్ని ప్రసాదించిన అల్లాహ్‌కే సమస్త స్తోత్రాలు (తిన్న తర్వాత).',
     },
+    audioUrls: [
+      'https://www.hisnmuslim.com/audio/ar/12.mp3',
+      'https://www.hisnmuslim.com/audio/ar/180.mp3',
+    ],
   },
   {
     id: 'dua-leaving-home',
@@ -1564,6 +1609,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'अल्लाह के नाम से, मैंने अल्लाह पर भरोसा किया, और शक्ति व सामर्थ्य केवल अल्लाह ही की ओर से है।',
       te: 'అల్లాహ్ పేరుతో, నేను అల్లాహ్‌పైనే నమ్మకం ఉంచాను; అల్లాహ్ సహాయం లేకుండా ఏ శక్తి గానీ, బలం గానీ లేదు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/16.mp3'],
   },
 
   // 5. Parents, Family, Forgiveness (Istighfar) & Protection
@@ -1580,6 +1626,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ मेरे रब! उन दोनों (माता-पिता) पर दया कर जैसा कि उन्होंने बचपन में मेरी परवरिश की।',
       te: 'ఓ నా ప్రభూ! నన్ను చిన్నతనంలో వారు (నా తల్లిదండ్రులు) పెంచినట్లుగా వారిపై కరుణ చూపు.',
     },
+    quranAyahs: [{ surah: 17, ayah: 24 }],
   },
   {
     id: 'dua-family-joy',
@@ -1594,6 +1641,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ हमारे रब! हमें हमारी पत्नियों और संतानों से आँखों की ठंडक प्रदान कर और हमें परहेज़गारों का अगुआ बना।',
       te: 'ఓ మా ప్రభూ! మా జీవిత భాగస్వాముల మరియు సంతానం నుండి మాకు కళ్ళకు చల్లదనాన్ని ప్రసాదించు మరియు మమ్మల్ని దైవభీతి గలవారికి మార్గదర్శకులుగా చేయు.',
     },
+    quranAyahs: [{ surah: 25, ayah: 74 }],
   },
   {
     id: 'dua-sayyidul-istighfar',
@@ -1608,6 +1656,7 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! तू मेरा रब है तेरे सिवा कोई माबूद नहीं, तूने मुझे पैदा किया और मैं तेरा बंदा हूँ, मैं तेरी नेमतों और अपने गुनाहों को स्वीकार करता हूँ, मुझे माफ़ कर दे।',
       te: 'ఓ అల్లాహ్! నీవే నా ప్రభువువు, నీవు తప్ప వేరే ఆరాధ్యుడు లేడు. నన్ను సృష్టించావు, నేను నీ దాసుడను. నీ అనుగ్రహాలను మరియు నా తప్పులను అంగీకరిస్తున్నాను, నన్ను క్షమించు.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/79.mp3'],
   },
   {
     id: 'dua-anxiety-protection',
@@ -1622,5 +1671,6 @@ export const SEEDED_DUAS: DuaEntry[] = [
       hi: 'ऐ अल्लाह! मैं चिंता और दुख से, और कमज़ोरी व आलस्य से तेरी शरण मांगता हूँ।',
       te: 'ఓ అల్లాహ్! ఆందోళన మరియు దుఃఖం నుండి, నిస్సహాయత మరియు సోమరితనం నుండి నీ శరణు వేడుకుంటున్నాను.',
     },
+    audioUrls: ['https://www.hisnmuslim.com/audio/ar/121.mp3'],
   },
 ];

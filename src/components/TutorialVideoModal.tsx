@@ -48,6 +48,11 @@ export const TutorialVideoProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const isDirectBazaar =
+        params.get('view')?.toLowerCase() === 'bazaartrust' ||
+        window.location.hash.toLowerCase() === '#bazaartrust';
+      if (isDirectBazaar) return;
       const seen = localStorage.getItem(TUTORIAL_VIDEO_SEEN_KEY);
       if (!seen) {
         const timer = window.setTimeout(() => setIsOpen(true), 350);
@@ -172,7 +177,6 @@ const TutorialVideoModal: React.FC<{
               <video
                 src={TUTORIAL_VIDEO_URL}
                 controls
-                autoPlay
                 playsInline
                 preload="metadata"
                 className="w-full h-full object-contain bg-[#042F2E]"

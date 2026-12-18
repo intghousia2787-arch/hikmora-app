@@ -1,15 +1,8 @@
-export type ParentVoiceId =
-  | 'Sulafat'
-  | 'Achernar'
-  | 'Charon'
-  | 'Fenrir'
-  | 'Puck'
-  | 'Zephyr'
-  | 'Kore';
+export type ParentVoiceId = 'Kore' | 'Charon' | 'Fenrir' | 'Zephyr' | 'Puck';
 
-export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Puck' | 'Achernar';
+export type MuftiVoiceId = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
-export const DEFAULT_PARENT_VOICE: ParentVoiceId = 'Sulafat';
+export const DEFAULT_PARENT_VOICE: ParentVoiceId = 'Kore';
 export const DEFAULT_MUFTI_VOICE: MuftiVoiceId = 'Charon';
 
 export const PARENT_VOICE_OPTIONS: Array<{
@@ -17,13 +10,11 @@ export const PARENT_VOICE_OPTIONS: Array<{
   label: string;
   description: string;
 }> = [
-  { id: 'Sulafat', label: 'Sulafat (Warm & Gentle)', description: 'Calm family default' },
-  { id: 'Charon', label: 'Charon (Deep & Reassuring)', description: 'Grounded & steady' },
-  { id: 'Fenrir', label: 'Fenrir (Measured & Warm)', description: 'Resonant baritone' },
-  { id: 'Puck', label: 'Puck (Clear & Friendly)', description: 'Crisp & encouraging' },
-  { id: 'Zephyr', label: 'Zephyr (Soft & Soothing)', description: 'Airy & tranquil' },
-  { id: 'Kore', label: 'Kore (Balanced & Crisp)', description: 'Neutral & clear' },
-  { id: 'Achernar', label: 'Achernar (Calm & Clear)', description: 'Soft measured tone' },
+  { id: 'Kore', label: 'Kore (Warm & Clear)', description: 'Balanced family default' },
+  { id: 'Charon', label: 'Charon (Deep & Reverent)', description: 'Calm Qari-style scholar' },
+  { id: 'Fenrir', label: 'Fenrir (Warm Baritone)', description: 'Measured & dignified' },
+  { id: 'Zephyr', label: 'Zephyr (Soft & Soothing)', description: 'Gentle & tranquil' },
+  { id: 'Puck', label: 'Puck (Bright & Friendly)', description: 'Crisp & encouraging' },
 ];
 
 export const MUFTI_VOICE_OPTIONS: Array<{
@@ -33,23 +24,28 @@ export const MUFTI_VOICE_OPTIONS: Array<{
 }> = [
   {
     id: 'Charon',
-    label: 'Mufti Tariq (Deep & Reverent)',
-    subtitle: 'Default scholar voice',
+    label: 'Deep & Reverent (Charon)',
+    subtitle: 'Calm Qari-style scholar',
   },
   {
     id: 'Fenrir',
-    label: 'Mufti Omar (Warm & Measured)',
+    label: 'Warm & Measured (Fenrir)',
     subtitle: 'Resonant baritone',
   },
   {
     id: 'Puck',
-    label: 'Mufti Yusuf (Clear & Serene)',
+    label: 'Clear & Serene (Puck)',
     subtitle: 'Crisp & scholarly',
   },
   {
-    id: 'Achernar',
-    label: 'Mufti Hamza (Gentle & Calm)',
+    id: 'Zephyr',
+    label: 'Gentle & Calm (Zephyr)',
     subtitle: 'Unhurried guidance',
+  },
+  {
+    id: 'Kore',
+    label: 'Balanced & Clear (Kore)',
+    subtitle: 'Poised narration',
   },
 ];
 
@@ -63,10 +59,17 @@ export function isValidParentVoice(val: unknown): val is ParentVoiceId {
   return PARENT_VOICE_OPTIONS.some((v) => v.id === val);
 }
 
+export function normalizeParentVoice(val: unknown): ParentVoiceId {
+  if (isValidParentVoice(val)) return val;
+  if (val === 'Sulafat') return 'Kore';
+  if (val === 'Achernar') return 'Zephyr';
+  return DEFAULT_PARENT_VOICE;
+}
+
 export function getSavedParentVoice(): ParentVoiceId {
   try {
     const raw = localStorage.getItem(PARENT_VOICE_STORAGE_KEY);
-    if (isValidParentVoice(raw)) return raw;
+    if (raw) return normalizeParentVoice(raw);
   } catch {
     // Ignore storage read errors
   }
@@ -75,17 +78,25 @@ export function getSavedParentVoice(): ParentVoiceId {
 
 export function saveParentVoice(voice: ParentVoiceId): void {
   try {
-    localStorage.setItem(PARENT_VOICE_STORAGE_KEY, voice);
+    localStorage.setItem(PARENT_VOICE_STORAGE_KEY, normalizeParentVoice(voice));
   } catch {
     // Ignore storage write errors
   }
 }
 
 export function getParentVoiceLabel(voice: ParentVoiceId): string {
+  const normalized = normalizeParentVoice(voice);
   return (
-    PARENT_VOICE_OPTIONS.find((v) => v.id === voice)?.label ||
-    'Sulafat (Warm & Gentle)'
+    PARENT_VOICE_OPTIONS.find((v) => v.id === normalized)?.label ||
+    'Kore (Warm & Clear)'
   );
+}
+
+export function qariIdToVoiceId(qariId: string): MuftiVoiceId {
+  if (qariId === 'ar.husary' || qariId === 'ar.abdulbasitmurattal') {
+    return 'Fenrir';
+  }
+  return 'Charon';
 }
 
 /**
@@ -150,9 +161,11 @@ export async function playAudioPayload({
   const audio = unlockedAudio || new Audio();
 
   let cleaned = false;
+  let started = false;
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    audio.onplaying = null;
     audio.onended = null;
     audio.onerror = null;
     try {
@@ -165,27 +178,49 @@ export async function playAudioPayload({
     URL.revokeObjectURL(objectUrl);
   };
 
-  audio.pause();
-  audio.currentTime = 0;
+  audio.onplaying = null;
+  audio.onended = null;
+  audio.onerror = null;
+  try {
+    audio.pause();
+  } catch {
+    // Ignore pause before swap
+  }
+
   audio.src = objectUrl;
+  audio.currentTime = 0;
+  audio.load();
+
+  audio.onplaying = () => {
+    if (cleaned || started) return;
+    started = true;
+    onPlay?.();
+  };
 
   audio.onended = () => {
+    if (cleaned) return;
     cleanup();
     onEnded?.();
   };
 
   audio.onerror = () => {
+    if (cleaned) return;
+    if (audio.getAttribute('src') !== objectUrl) return;
     cleanup();
     onError?.();
   };
 
-  onPlay?.();
-
   try {
     await audio.play();
+    if (!cleaned && !started) {
+      started = true;
+      onPlay?.();
+    }
   } catch {
-    cleanup();
-    onError?.();
+    if (!cleaned) {
+      cleanup();
+      onError?.();
+    }
   }
 
   return {
@@ -193,6 +228,136 @@ export async function playAudioPayload({
       cleanup();
     },
   };
+}
+
+export interface SequentialAudioOptions {
+  unlockedAudio?: HTMLAudioElement | null;
+  resolveUrl?: (
+    url: string
+  ) => Promise<{ src: string; isObjectUrl: boolean; cachedOffline?: boolean }>;
+  onPlay?: (index: number) => void;
+  onEnded?: () => void;
+  onError?: () => void;
+}
+
+/**
+ * Plays one or more remote/cached MP3 URLs sequentially using the same HTML5 Audio engine
+ * as the Quran player (e.g. multi-ayah Quranic Duas or paired Ruku/Sujood recordings).
+ */
+export function playSequentialAudioUrls(
+  urls: string[],
+  options: SequentialAudioOptions = {}
+): ActiveAudioHandle {
+  const { unlockedAudio, resolveUrl, onPlay, onEnded, onError } = options;
+  const cleanUrls = urls.map((u) => u.trim()).filter(Boolean);
+
+  let stopped = false;
+  let currentAudio: HTMLAudioElement | null = null;
+  let currentObjectUrl: string | null = null;
+
+  const releaseCurrent = () => {
+    if (currentAudio) {
+      currentAudio.onplaying = null;
+      currentAudio.onended = null;
+      currentAudio.onerror = null;
+      try {
+        currentAudio.pause();
+        currentAudio.removeAttribute('src');
+        currentAudio.load();
+      } catch {
+        // Ignore cleanup errors
+      }
+      currentAudio = null;
+    }
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    releaseCurrent();
+  };
+
+  const playAt = async (index: number) => {
+    if (stopped) return;
+    if (index >= cleanUrls.length) {
+      releaseCurrent();
+      onEnded?.();
+      return;
+    }
+
+    const rawUrl = cleanUrls[index];
+    try {
+      const resolved = resolveUrl
+        ? await resolveUrl(rawUrl)
+        : { src: rawUrl, isObjectUrl: false };
+
+      if (stopped) {
+        if (resolved.isObjectUrl) URL.revokeObjectURL(resolved.src);
+        return;
+      }
+
+      releaseCurrent();
+      const audio = index === 0 && unlockedAudio ? unlockedAudio : new Audio();
+      currentAudio = audio;
+      if (resolved.isObjectUrl) currentObjectUrl = resolved.src;
+
+      audio.onplaying = null;
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+      } catch {
+        // Ignore
+      }
+
+      let startedThisClip = false;
+      audio.src = resolved.src;
+      audio.currentTime = 0;
+      audio.load();
+
+      audio.onplaying = () => {
+        if (stopped || startedThisClip) return;
+        startedThisClip = true;
+        onPlay?.(index);
+      };
+
+      audio.onended = () => {
+        if (stopped) return;
+        releaseCurrent();
+        void playAt(index + 1);
+      };
+
+      audio.onerror = () => {
+        if (stopped) return;
+        if (audio.getAttribute('src') !== resolved.src) return;
+        stop();
+        onError?.();
+      };
+
+      await audio.play();
+      if (!stopped && !startedThisClip) {
+        startedThisClip = true;
+        onPlay?.(index);
+      }
+    } catch {
+      if (!stopped) {
+        stop();
+        onError?.();
+      }
+    }
+  };
+
+  if (cleanUrls.length === 0) {
+    queueMicrotask(() => onError?.());
+  } else {
+    void playAt(0);
+  }
+
+  return { stop };
 }
 
 interface BrowserVoiceProfile {
@@ -203,20 +368,19 @@ interface BrowserVoiceProfile {
 }
 
 const PARENT_BROWSER_PROFILES: Record<ParentVoiceId, BrowserVoiceProfile> = {
-  Sulafat: { preferMale: false, slotIndex: 0, rate: 0.94, pitch: 1.04 },
-  Charon: { preferMale: true, slotIndex: 0, rate: 0.87, pitch: 0.80 },
-  Fenrir: { preferMale: true, slotIndex: 1, rate: 0.91, pitch: 0.88 },
+  Kore: { preferMale: false, slotIndex: 0, rate: 0.96, pitch: 1.00 },
+  Charon: { preferMale: true, slotIndex: 0, rate: 0.85, pitch: 0.80 },
+  Fenrir: { preferMale: true, slotIndex: 1, rate: 0.89, pitch: 0.86 },
+  Zephyr: { preferMale: false, slotIndex: 1, rate: 0.90, pitch: 1.06 },
   Puck: { preferMale: true, slotIndex: 2, rate: 0.98, pitch: 1.02 },
-  Zephyr: { preferMale: false, slotIndex: 1, rate: 0.90, pitch: 1.08 },
-  Kore: { preferMale: false, slotIndex: 2, rate: 0.97, pitch: 1.00 },
-  Achernar: { preferMale: false, slotIndex: 3, rate: 0.88, pitch: 0.95 },
 };
 
 const MUFTI_BROWSER_PROFILES: Record<MuftiVoiceId, BrowserVoiceProfile> = {
-  Charon: { preferMale: true, slotIndex: 0, rate: 0.84, pitch: 0.78 },
-  Fenrir: { preferMale: true, slotIndex: 1, rate: 0.88, pitch: 0.86 },
-  Puck: { preferMale: true, slotIndex: 2, rate: 0.92, pitch: 0.95 },
-  Achernar: { preferMale: true, slotIndex: 3, rate: 0.80, pitch: 0.90 },
+  Charon: { preferMale: true, slotIndex: 0, rate: 0.82, pitch: 0.78 },
+  Fenrir: { preferMale: true, slotIndex: 1, rate: 0.86, pitch: 0.84 },
+  Puck: { preferMale: true, slotIndex: 2, rate: 0.90, pitch: 0.94 },
+  Zephyr: { preferMale: true, slotIndex: 3, rate: 0.82, pitch: 0.88 },
+  Kore: { preferMale: true, slotIndex: 4, rate: 0.88, pitch: 0.90 },
 };
 
 let activeSpeechToken = 0;
@@ -330,7 +494,6 @@ function selectDistinctBrowserVoice(
   const pool =
     preferredGenderMatches.length > 0 ? preferredGenderMatches : scored;
 
-  // Pick a deterministic slot so different voices in the UI select different actors when >=2 exist
   const chosen = pool[profile.slotIndex % pool.length] || scored[0];
   return chosen.voice;
 }
@@ -398,21 +561,7 @@ export async function speakSegmentedBrowserVoice(options: {
     onError,
   } = options;
 
-  if (
-    typeof window === 'undefined' ||
-    !('speechSynthesis' in window)
-  ) {
-    onError?.();
-    return false;
-  }
-
-  const chunkQueue: Array<{ text: string; locale: string }> = [];
-  for (const seg of segments) {
-    for (const chunk of splitIntoSpeechChunks(seg.text)) {
-      chunkQueue.push({ text: chunk, locale: seg.locale });
-    }
-  }
-  if (chunkQueue.length === 0) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onError?.();
     return false;
   }
@@ -424,7 +573,6 @@ export async function speakSegmentedBrowserVoice(options: {
       window.speechSynthesis.speaking || window.speechSynthesis.pending;
     window.speechSynthesis.cancel();
     if (wasBusy) {
-      // Allow Chromium SpeechSynthesis queue to flush cleanly before enqueueing new utterances
       await new Promise((r) => setTimeout(r, 75));
     }
     if (token !== activeSpeechToken) return false;
@@ -432,11 +580,29 @@ export async function speakSegmentedBrowserVoice(options: {
     const voices = await getVoicesAsync();
     if (token !== activeSpeechToken) return false;
 
+    const hasArabicVoice = voices.some((v) =>
+      v.lang.toLowerCase().startsWith('ar')
+    );
+
+    const chunkQueue: Array<{ text: string; locale: string }> = [];
+    for (const seg of segments) {
+      // Never feed Arabic script to a non-Arabic browser voice (prevents garbled/harsh speech)
+      if (seg.locale.toLowerCase().startsWith('ar') && !hasArabicVoice) {
+        continue;
+      }
+      for (const chunk of splitIntoSpeechChunks(seg.text)) {
+        chunkQueue.push({ text: chunk, locale: seg.locale });
+      }
+    }
+    if (chunkQueue.length === 0) {
+      onError?.();
+      return false;
+    }
+
+    const normalizedId = normalizeParentVoice(voiceId);
     const profile: BrowserVoiceProfile = isMufti
-      ? MUFTI_BROWSER_PROFILES[(voiceId as MuftiVoiceId) || DEFAULT_MUFTI_VOICE] ||
-        MUFTI_BROWSER_PROFILES.Charon
-      : PARENT_BROWSER_PROFILES[voiceId as ParentVoiceId] ||
-        PARENT_BROWSER_PROFILES.Sulafat;
+      ? MUFTI_BROWSER_PROFILES[normalizedId] || MUFTI_BROWSER_PROFILES.Charon
+      : PARENT_BROWSER_PROFILES[normalizedId] || PARENT_BROWSER_PROFILES.Kore;
 
     let startedNotified = false;
     const notifyStarted = () => {
@@ -457,10 +623,10 @@ export async function speakSegmentedBrowserVoice(options: {
       const utter = new SpeechSynthesisUtterance(item.text);
       utter.lang = item.locale;
       utter.rate = item.locale.startsWith('ar')
-        ? Math.min(profile.rate, 0.82)
+        ? Math.min(profile.rate, 0.80)
         : profile.rate;
       utter.pitch = item.locale.startsWith('ar')
-        ? Math.min(profile.pitch, 0.86)
+        ? Math.min(profile.pitch, 0.85)
         : profile.pitch;
 
       const selectedVoice = selectDistinctBrowserVoice(

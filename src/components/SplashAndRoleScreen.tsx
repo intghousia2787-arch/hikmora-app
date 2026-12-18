@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, PlayCircle, ShieldCheck, Volume2, Clock, MapPin } from 'lucide-react';
+import { ArrowRight, BookOpen, PlayCircle, ShieldCheck, Store, Volume2, Clock, MapPin } from 'lucide-react';
 import type { UserRole } from '../lib/types';
 import { ThemeToggleButton } from '../lib/theme';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
@@ -15,11 +15,13 @@ import {
 interface SplashAndRoleScreenProps {
   initialStep?: 'splash' | 'role';
   onSelectRole: (role: UserRole) => void;
+  onOpenBazaarTrust?: () => void;
 }
 
 export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
   initialStep = 'splash',
   onSelectRole,
+  onOpenBazaarTrust,
 }) => {
   const [step, setStep] = useState<'splash' | 'role'>(initialStep);
   const [imgError, setImgError] = useState(false);
@@ -40,6 +42,16 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-2.5">
+              {onOpenBazaarTrust && (
+                <button
+                  type="button"
+                  onClick={onOpenBazaarTrust}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-sm font-medium text-emerald-100 hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+                >
+                  <Store className="w-4 h-4 text-amber-300 shrink-0" />
+                  BazaarTrust
+                </button>
+              )}
               <PWAInstallButton />
               <TutorialVideoHeaderLink />
               <ThemeToggleButton />
@@ -118,6 +130,27 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
                 </p>
               </div>
             </div>
+
+            {onOpenBazaarTrust && (
+              <div className="pt-4 border-t border-stone-200/80 dark:border-[#F59E0B]/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#065F46] dark:text-amber-300">
+                    BazaarTrust · Local Community Directory
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-emerald-100/80 mt-0.5">
+                    Find verified barbers, auto drivers, halal meat shops, clinics, and masjids near you.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenBazaarTrust}
+                  className="self-start sm:self-auto inline-flex items-center gap-1.5 text-sm font-semibold text-[#065F46] dark:text-[#F8FAFC] hover:text-[#D97706] dark:hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+                >
+                  Open BazaarTrust
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-5 flex justify-center">
@@ -164,6 +197,16 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
             </span>
           </button>
           <div className="flex items-center gap-2.5">
+            {onOpenBazaarTrust && (
+              <button
+                type="button"
+                onClick={onOpenBazaarTrust}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-sm font-medium text-emerald-100 hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+              >
+                <Store className="w-4 h-4 text-amber-300 shrink-0" />
+                BazaarTrust
+              </button>
+            )}
             <PWAInstallButton />
             <TutorialVideoHeaderLink />
             <ThemeToggleButton />
@@ -263,6 +306,20 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
             </div>
           </button>
         </div>
+
+        {onOpenBazaarTrust && (
+          <div className="mt-8 text-center">
+            <button
+              type="button"
+              onClick={onOpenBazaarTrust}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-[#065F46] dark:text-amber-300 hover:underline underline-offset-4 min-h-[44px] px-4 cursor-pointer"
+            >
+              <Store className="w-4 h-4" />
+              Browse BazaarTrust local directory without signing in
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </main>
     </div>
   );

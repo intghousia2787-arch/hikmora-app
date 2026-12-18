@@ -158,6 +158,7 @@ export const ParentEngagementHub: React.FC<ParentEngagementHubProps> = ({
         activeSpeakHandleRef.current.stop();
         activeSpeakHandleRef.current = null;
       }
+      stopAllBrowserSpeech();
 
       const fallbackBrowser = () => {
         void speakNaturalBrowserVoice({

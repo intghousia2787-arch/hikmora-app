@@ -33,6 +33,7 @@ import type {
   UserRole,
 } from './lib/types';
 import { AuthOnboarding } from './components/AuthOnboarding';
+import { BazaarTrustView } from './components/BazaarTrustView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ParentDashboard } from './components/ParentDashboard';
 import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
@@ -41,7 +42,17 @@ import { OfflineIndicator } from './components/PWAInstallControls';
 import { TutorialVideoProvider } from './components/TutorialVideoModal';
 import { ThemeProvider } from './lib/theme';
 
-type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent';
+type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent' | 'bazaar';
+
+function isBazaarUrlRequested(): boolean {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view')?.toLowerCase() === 'bazaartrust') return true;
+    return window.location.hash.toLowerCase() === '#bazaartrust';
+  } catch {
+    return false;
+  }
+}
 
 function HikmoraApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -59,7 +70,10 @@ function HikmoraApp() {
   const [examPlans, setExamPlans] = useState<ExamPlan[]>([]);
   const [contentAlerts, setContentAlerts] = useState<ParentContentAlert[]>([]);
 
-  const [screen, setScreen] = useState<AppScreen>('splash');
+  const [screen, setScreen] = useState<AppScreen>(() =>
+    isBazaarUrlRequested() ? 'bazaar' : 'splash'
+  );
+  const [returnScreen, setReturnScreen] = useState<'splash' | 'role'>('splash');
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
@@ -247,6 +261,30 @@ function HikmoraApp() {
     setScreen('role');
   };
 
+  const handleOpenBazaarTrust = () => {
+    setReturnScreen(screen === 'role' ? 'role' : 'splash');
+    setScreen('bazaar');
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'bazaartrust');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore history failure in restricted iframes
+    }
+  };
+
+  const handleCloseBazaarTrust = () => {
+    setScreen(returnScreen);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      if (url.hash.toLowerCase() === '#bazaartrust') url.hash = '';
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore history failure
+    }
+  };
+
   return (
     <div className="min-h-screen hikmora-global-bg text-[#1C1917] dark:text-[#F8FAFC] transition-colors duration-200">
       {/* Required Google Maps Platform Demo Quota Banner (Case A) */}
@@ -267,7 +305,9 @@ function HikmoraApp() {
         </div>
       )}
 
-      {!authReady ? (
+      {screen === 'bazaar' ? (
+        <BazaarTrustView onBack={handleCloseBazaarTrust} />
+      ) : !authReady ? (
         <div className="min-h-screen flex items-center justify-center p-6">
           <div className="text-center space-y-2">
             <p className="font-display text-3xl font-semibold text-[#065F46] dark:text-[#F59E0B]">
@@ -282,6 +322,7 @@ function HikmoraApp() {
         <SplashAndRoleScreen
           initialStep={screen}
           onSelectRole={handleSelectRole}
+          onOpenBazaarTrust={handleOpenBazaarTrust}
         />
       ) : screen === 'auth' || !authUser || !family ? (
         <AuthOnboarding

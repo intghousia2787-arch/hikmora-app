@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Square,
+  Store,
   UserPlus,
   Volume2,
   VolumeX,
@@ -63,6 +64,7 @@ import {
   type TeachBackNote,
   type ToolkitState,
 } from '../lib/types';
+import { BazaarTrustView } from './BazaarTrustView';
 import { ExamPlannerSection } from './ExamPlannerSection';
 import { FamilyBarakahBoard } from './FamilyBarakahBoard';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
@@ -123,7 +125,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   // Always require 4-digit Parent PIN on open or resume
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    'hub' | 'videos' | 'exams' | 'library' | 'map'
+    'hub' | 'videos' | 'exams' | 'library' | 'map' | 'bazaar'
   >('hub');
   const [localAlerts, setLocalAlerts] = useState<ParentContentAlert[]>(() =>
     loadLocalContentAlerts(family.familyCode)
@@ -352,8 +354,119 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     [stopSpeaking]
   );
 
+  const previewVoice = useCallback(
+    async (voiceOverride?: ParentVoiceId) => {
+      const targetVoice = voiceOverride || selectedVoice;
+      if (voiceState === 'playing' || voiceState === 'loading') {
+        stopSpeaking();
+        return;
+      }
+
+      const unlockedAudio = preparePlayableAudio();
+      const seq = ++voicePlaySeqRef.current;
+      setVoiceNotice('');
+      setVoiceState('loading');
+
+      const sampleByLang: Record<SupportedLanguage, string> = {
+        en: 'Assalamu Alaikum! This is your Hikmora voice summary preview.',
+        ur: 'السلام علیکم! یہ آپ کے حکمورہ وائس خلاصے کا نمونہ ہے۔',
+        hi: 'अस्सलामु अलैकुम! यह आपके हिकमोरा वॉयस सारांश का नमूना है।',
+        te: 'అస్సలాము అలైకుమ్! ఇది మీ హిక్మోరా వాయిస్ సారాంశం నమూనా.',
+      };
+      const sampleText = sampleByLang[lang] || sampleByLang.en;
+      const cacheKey = `preview:${lang}:${targetVoice}`;
+
+      const startPreviewPlayback = async (
+        audioBase64: string,
+        mimeType?: string | null
+      ) => {
+        if (voicePlaySeqRef.current !== seq) return;
+        const handle = await playAudioPayload({
+          unlockedAudio,
+          audioBase64,
+          mimeType,
+          onPlay: () => {
+            if (voicePlaySeqRef.current === seq) setVoiceState('playing');
+          },
+          onEnded: () => {
+            if (voicePlaySeqRef.current === seq) {
+              activeAudioRef.current = null;
+              setVoiceState('idle');
+            }
+          },
+          onError: () => {
+            if (voicePlaySeqRef.current !== seq) return;
+            activeAudioRef.current = null;
+            speakWithWebSpeech(
+              sampleText,
+              copy.speechLocale,
+              targetVoice,
+              'Using natural browser voice fallback.'
+            );
+          },
+        });
+        if (voicePlaySeqRef.current === seq) {
+          activeAudioRef.current = handle;
+        } else {
+          handle.stop();
+        }
+      };
+
+      const cached = voiceCacheRef.current.get(cacheKey);
+      if (cached) {
+        await startPreviewPlayback(cached.audioBase64, cached.mimeType);
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/voice/speak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: sampleText,
+            language: lang,
+            voiceName: targetVoice,
+            kind: 'preview',
+          }),
+        });
+        const data = await parseApiJson<{
+          audioBase64?: string | null;
+          mimeType?: string | null;
+          ttsError?: string | null;
+        }>(res, 'Voice preview unavailable right now.');
+        if (voicePlaySeqRef.current !== seq) return;
+
+        if (data.audioBase64) {
+          voiceCacheRef.current.set(cacheKey, {
+            transcript: sampleText,
+            audioBase64: data.audioBase64,
+            mimeType: data.mimeType || 'audio/wav',
+          });
+          await startPreviewPlayback(data.audioBase64, data.mimeType);
+        } else {
+          speakWithWebSpeech(
+            sampleText,
+            copy.speechLocale,
+            targetVoice,
+            data.ttsError || 'Switched to calm device voice.'
+          );
+        }
+      } catch {
+        if (voicePlaySeqRef.current !== seq) return;
+        speakWithWebSpeech(
+          sampleText,
+          copy.speechLocale,
+          targetVoice,
+          'Network busy — speaking with calm device voice.'
+        );
+      }
+    },
+    [copy.speechLocale, lang, selectedVoice, speakWithWebSpeech, stopSpeaking, voiceState]
+  );
+
   const playVoiceAnnouncement = useCallback(
-    async (mode: 'daily' | 'quiz_passed') => {
+    async (mode: 'daily' | 'quiz_passed', voiceOverride?: ParentVoiceId) => {
+      const targetVoice = voiceOverride || selectedVoice;
       if (voiceState === 'playing' || voiceState === 'loading') {
         stopSpeaking();
         return;
@@ -370,7 +483,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           ? `Assalamu Alaikum! ${family.studentName || 'Your child'} passed today's homework quiz with ${Math.max(0, family.homeworkLastScore)}% and unlocked free time.`
           : `Assalamu Alaikum! Today ${family.studentName || 'your child'} studied for ${studyMinutesToday} minutes and completed ${prayersCompletedToday} out of 5 prayers.`;
 
-      const cacheKey = `${mode}:${lang}:${selectedVoice}:${studyMinutesToday}:${prayersCompletedToday}:${family.safetyStatus}:${family.homeworkStatus}:${family.homeworkLastScore}`;
+      const cacheKey = `${mode}:${lang}:${targetVoice}:${studyMinutesToday}:${prayersCompletedToday}:${family.safetyStatus}:${family.homeworkStatus}:${family.homeworkLastScore}`;
 
       const startWavPlayback = async (
         audioBase64: string,
@@ -399,7 +512,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             speakWithWebSpeech(
               transcript || fallbackText,
               copy.speechLocale,
-              selectedVoice,
+              targetVoice,
               'Using natural browser voice fallback.'
             );
           },
@@ -436,7 +549,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           body: JSON.stringify({
             mode,
             language: lang,
-            voiceName: selectedVoice,
+            voiceName: targetVoice,
             parentName: family.parentName,
             studentName: family.studentName || 'your child',
             studyMinutes: studyMinutesToday,
@@ -479,7 +592,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           speakWithWebSpeech(
             transcript,
             copy.speechLocale,
-            selectedVoice,
+            targetVoice,
             data.ttsError || 'Switched to calm device voice.'
           );
         }
@@ -489,7 +602,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         speakWithWebSpeech(
           fallbackText,
           copy.speechLocale,
-          selectedVoice,
+          targetVoice,
           'Network busy — speaking with calm device voice.'
         );
       }
@@ -711,6 +824,18 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               <MapPin className="w-4 h-4" />
               {copy.liveLocationTab}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('bazaar')}
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
+                activeTab === 'bazaar'
+                  ? 'bg-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 text-white'
+                  : 'text-slate-600 dark:text-emerald-100 hover:text-slate-900'
+              }`}
+            >
+              <Store className="w-4 h-4" />
+              BazaarTrust
+            </button>
           </div>
 
           {/* Pairing Code & Student Quick Info */}
@@ -859,7 +984,9 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </form>
         )}
 
-        {activeTab === 'library' ? (
+        {activeTab === 'bazaar' ? (
+          <BazaarTrustView embedded initialLanguage={lang} />
+        ) : activeTab === 'library' ? (
           <IslamicLibraryView defaultLanguage={lang} />
         ) : activeTab === 'videos' ? (
           <SafeVideoVaultView
@@ -1038,7 +1165,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     <button
                       type="button"
                       disabled={voiceState === 'loading'}
-                      onClick={() => void playVoiceAnnouncement('daily')}
+                      onClick={() => void previewVoice(selectedVoice)}
                       className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       {voiceState === 'playing' ? 'Stop' : 'Test'}

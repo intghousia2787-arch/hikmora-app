@@ -245,7 +245,7 @@ export const ParentAlertsCenter: React.FC<ParentAlertsCenterProps> = ({
       </div>
 
       {alerts.length === 0 ? (
-        <div className="p-6 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20 text-center space-y-2">
+        <div className="p-6 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20 text-center space-y-2">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] mx-auto flex items-center justify-center">
             <ShieldCheck className="w-5 h-5" />
           </div>
@@ -278,7 +278,7 @@ export const ParentAlertsCenter: React.FC<ParentAlertsCenterProps> = ({
                 className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
                   isUnread
                     ? 'bg-white dark:bg-[#042F2E] border-red-200 dark:border-red-500/40 shadow-2xs'
-                    : 'bg-[#FAF9F6] dark:bg-[#042F2E]/70 border-stone-200 dark:border-emerald-800/80 opacity-85'
+                    : 'bg-[#FAF8F5] dark:bg-[#042F2E]/70 border-stone-200 dark:border-emerald-800/80 opacity-85'
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">

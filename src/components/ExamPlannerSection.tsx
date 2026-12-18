@@ -178,7 +178,7 @@ export const ExamPlannerSection: React.FC<ExamPlannerSectionProps> = ({
         {/* Form to set Exam Date + Upload Syllabus Photo */}
         <form
           onSubmit={(e) => void handleCreatePlan(e)}
-          className="p-4 sm:p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4"
+          className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4"
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
@@ -323,7 +323,7 @@ export const ExamPlannerSection: React.FC<ExamPlannerSectionProps> = ({
               return (
                 <article
                   key={plan.id}
-                  className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4"
+                  className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>

@@ -1,21 +1,16 @@
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-// Register Hikmora offline-capable Service Worker in production; clear any stale dev SW
-try {
-  if (import.meta.env.PROD) {
-    registerSW({ immediate: true });
-  } else if ('serviceWorker' in navigator) {
-    void navigator.serviceWorker.getRegistrations().then((regs) => {
-      for (const reg of regs) {
-        void reg.unregister();
-      }
-    });
-  }
-} catch {
-  // Ignore if Service Workers are restricted in embedded preview contexts
+// Register lightweight Qalbi OS Service Worker (/sw.js) without interfering with Firebase or dev modules
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .catch(() => {
+        // Ignore if Service Workers are restricted in embedded preview contexts
+      });
+  });
 }
 
 // Tier 1 Google Maps Platform quota/auth failure detection (module root before React render)

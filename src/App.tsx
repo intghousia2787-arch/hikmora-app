@@ -40,7 +40,27 @@ import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
 import { StudentDashboard } from './components/StudentDashboard';
 import { OfflineIndicator } from './components/PWAInstallControls';
 import { TutorialVideoProvider } from './components/TutorialVideoModal';
+import { PrayerPauseOverlay } from './components/PrayerPauseOverlay';
+import { CompanionChatDrawer } from './components/CompanionChatDrawer';
+import {
+  HubSelector,
+  SwitchHubBar,
+  readLastHub,
+  saveLastHub,
+  type ActiveHub,
+  type HubKey,
+} from './components/HubSelector';
+import { CompanionProvider, useCompanion } from './lib/companionContext';
 import { ThemeProvider } from './lib/theme';
+
+function EmbeddedDirectoryHub() {
+  const { language } = useCompanion();
+  return (
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24">
+      <BazaarTrustView embedded initialLanguage={language} />
+    </main>
+  );
+}
 
 type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent' | 'bazaar';
 
@@ -73,6 +93,8 @@ function HikmoraApp() {
   const [screen, setScreen] = useState<AppScreen>(() =>
     isBazaarUrlRequested() ? 'bazaar' : 'splash'
   );
+  const [activeHub, setActiveHub] = useState<ActiveHub>('hub');
+  const [lastHub, setLastHub] = useState<HubKey | null>(() => readLastHub());
   const [returnScreen, setReturnScreen] = useState<'splash' | 'role'>('splash');
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
   const [mapsApiKey, setMapsApiKey] = useState<string>(
@@ -105,6 +127,7 @@ function HikmoraApp() {
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
+      setActiveHub('hub');
       if (!user) {
         setProfile(null);
         setFamily(null);
@@ -234,17 +257,26 @@ function HikmoraApp() {
     setScreen('auth');
   };
 
+  const handleSelectHub = (hub: HubKey) => {
+    saveLastHub(hub);
+    setLastHub(hub);
+    setActiveHub(hub);
+  };
+
   const handleOnboardingComplete = (role: UserRole) => {
     setSelectedRole(role);
+    setActiveHub('hub');
     setScreen(role === 'parent' ? 'parent' : 'student');
   };
 
   const handleVerifiedStudentExit = async () => {
     if (authUser && family && family.parentUid === authUser.uid) {
       await updateUserRoleMode(authUser.uid, 'parent').catch(() => {});
+      setActiveHub('hub');
       setScreen('parent');
     } else {
       await auth.signOut();
+      setActiveHub('hub');
       setScreen('role');
     }
   };
@@ -253,11 +285,13 @@ function HikmoraApp() {
     if (authUser) {
       await updateUserRoleMode(authUser.uid, 'student').catch(() => {});
     }
+    setActiveHub('hub');
     setScreen('student');
   };
 
   const handleSignOut = async () => {
     await auth.signOut();
+    setActiveHub('hub');
     setScreen('role');
   };
 
@@ -285,7 +319,14 @@ function HikmoraApp() {
     }
   };
 
+  const normalizedToolkit = family ? normalizeToolkitForToday(rawToolkit, family) : null;
+
   return (
+    <CompanionProvider
+      family={family}
+      toolkit={normalizedToolkit}
+      actorUid={authUser?.uid ?? null}
+    >
     <div className="min-h-screen hikmora-global-bg text-[#1C1917] dark:text-[#F8FAFC] transition-colors duration-200">
       {/* Required Google Maps Platform Demo Quota Banner (Case A) */}
       {gmpQuotaExceeded && (
@@ -311,7 +352,7 @@ function HikmoraApp() {
         <div className="min-h-screen flex items-center justify-center p-6">
           <div className="text-center space-y-2">
             <p className="font-display text-3xl font-semibold text-[#065F46] dark:text-[#F59E0B]">
-              Hikmora
+              Qalbi OS
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-300">
               Connecting securely to your family hub...
@@ -333,40 +374,75 @@ function HikmoraApp() {
           onBack={() => setScreen('role')}
           onComplete={handleOnboardingComplete}
         />
-      ) : screen === 'student' ? (
-        <StudentDashboard
-          family={family}
-          actorUid={authUser.uid}
-          tutorMessages={tutorMessages}
-          teachBackNotes={teachBackNotes}
-          schedules={schedules}
-          safePlaces={safePlaces}
-          engagement={engagement}
-          toolkit={normalizeToolkitForToday(rawToolkit, family)}
-          approvedVideos={approvedVideos}
-          examPlans={examPlans}
-          onVerifiedExit={() => void handleVerifiedStudentExit()}
-        />
-      ) : (
-        <ParentDashboard
-          family={family}
-          actorUid={authUser.uid}
-          events={events}
-          teachBackNotes={teachBackNotes}
-          schedules={schedules}
-          safePlaces={safePlaces}
-          engagement={engagement}
-          toolkit={normalizeToolkitForToday(rawToolkit, family)}
-          approvedVideos={approvedVideos}
-          examPlans={examPlans}
-          contentAlerts={contentAlerts}
-          mapsApiKey={mapsApiKey}
-          onSwitchToStudentMode={() => void handleSwitchToStudentFromParent()}
+      ) : activeHub === 'hub' ? (
+        <HubSelector
+          role={screen === 'parent' ? 'parent' : 'student'}
+          userName={screen === 'parent' ? family.parentName : family.studentName}
+          lastHub={lastHub}
+          onSelectHub={handleSelectHub}
           onSignOut={() => void handleSignOut()}
         />
+      ) : (
+        <>
+          <SwitchHubBar
+            activeHub={activeHub}
+            role={screen === 'parent' ? 'parent' : 'student'}
+            onSwitchHub={() => setActiveHub('hub')}
+            onSelectHub={handleSelectHub}
+          />
+          {activeHub === 'directory' ? (
+            <EmbeddedDirectoryHub />
+          ) : screen === 'student' ? (
+            <StudentDashboard
+              family={family}
+              actorUid={authUser.uid}
+              tutorMessages={tutorMessages}
+              teachBackNotes={teachBackNotes}
+              schedules={schedules}
+              safePlaces={safePlaces}
+              engagement={engagement}
+              toolkit={normalizeToolkitForToday(rawToolkit, family)}
+              approvedVideos={approvedVideos}
+              examPlans={examPlans}
+              initialView={activeHub === 'library' ? 'library' : 'hub'}
+              embeddedInHub
+              onVerifiedExit={() => void handleVerifiedStudentExit()}
+            />
+          ) : (
+            <ParentDashboard
+              family={family}
+              actorUid={authUser.uid}
+              events={events}
+              teachBackNotes={teachBackNotes}
+              schedules={schedules}
+              safePlaces={safePlaces}
+              engagement={engagement}
+              toolkit={normalizeToolkitForToday(rawToolkit, family)}
+              approvedVideos={approvedVideos}
+              examPlans={examPlans}
+              contentAlerts={contentAlerts}
+              mapsApiKey={mapsApiKey}
+              initialTab={activeHub === 'library' ? 'library' : 'hub'}
+              embeddedInHub
+              onSwitchToStudentMode={() => void handleSwitchToStudentFromParent()}
+              onSignOut={() => void handleSignOut()}
+            />
+          )}
+        </>
       )}
+      <PrayerPauseOverlay />
+      <CompanionChatDrawer
+        hidden={
+          !authReady ||
+          family?.safetyStatus === 'RED_ALERT' ||
+          ((screen === 'student' || screen === 'parent') &&
+            Boolean(authUser && family) &&
+            activeHub === 'hub')
+        }
+      />
       <OfflineIndicator />
     </div>
+    </CompanionProvider>
   );
 }
 

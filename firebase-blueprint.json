@@ -794,6 +794,29 @@
         "queryOrTitle", "source", "reason", "timestamp", "status",
         "createdAt", "updatedAt"
       ]
+    },
+    "CompanionProfile": {
+      "title": "CompanionProfile",
+      "description": "Shared customizable Haya companion name, Barakah Points, daily dhikr counter, and Salah focus presets.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "barakahPoints": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "dhikrDateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dhikrToday": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "presetSalahFocus": { "type": "boolean" },
+        "presetJummahMode": { "type": "boolean" },
+        "presetTahajjudCalm": { "type": "boolean" },
+        "presetStudyLock": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid", "studentUid", "name", "barakahPoints", "dhikrDateKey",
+        "dhikrToday", "presetSalahFocus", "presetJummahMode",
+        "presetTahajjudCalm", "presetStudyLock", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -848,6 +871,10 @@
     "/families/{familyCode}/contentAlerts/{alertId}": {
       "schema": { "$ref": "#/entities/ContentAlert" },
       "description": "Parent content guard & study-tab distraction alerts."
+    },
+    "/families/{familyCode}/companion/{docId}": {
+      "schema": { "$ref": "#/entities/CompanionProfile" },
+      "description": "Customizable Qalbi companion profile (name, Barakah Points, daily dhikr, and focus presets)."
     }
   }
 }

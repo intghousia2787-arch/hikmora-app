@@ -11,6 +11,10 @@ import {
   TutorialVideoHeaderLink,
   useTutorialVideo,
 } from './TutorialVideoModal';
+import { CompanionProfileCard } from './CompanionProfileCard';
+import { FocusPresetsCard } from './FocusPresetsCard';
+import { useCompanion } from '../lib/companionContext';
+import { COMPANION_LANG_OPTIONS, GREETINGS, getDaySlot } from '../lib/companionI18n';
 
 interface SplashAndRoleScreenProps {
   initialStep?: 'splash' | 'role';
@@ -24,24 +28,26 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
   onOpenBazaarTrust,
 }) => {
   const [step, setStep] = useState<'splash' | 'role'>(initialStep);
-  const [imgError, setImgError] = useState(false);
   const { openVideo } = useTutorialVideo();
+  const { language, setLanguage } = useCompanion();
+  const greeting = GREETINGS[language][getDaySlot()];
+  const isRtl = language === 'ur';
 
   if (step === 'splash') {
     return (
       <div className="min-h-screen flex flex-col">
         <header className="relative overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm">
           <QalamStarWatermark className="hidden sm:block absolute right-6 top-1/2 -translate-y-1/2 w-40 h-24" />
-          <div className="relative z-10 w-full max-w-6xl mx-auto px-6 py-4 flex items-center justify-between gap-6">
-            <div>
-              <span className="font-display text-2xl font-semibold tracking-tight text-white whitespace-nowrap block leading-none">
-                Hikmora
+          <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-6">
+            <div className="shrink-0">
+              <span className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white whitespace-nowrap block leading-none">
+                Qalbi OS
               </span>
               <span className="text-[11px] font-medium text-amber-300 tracking-wide block mt-0.5">
                 Wisdom for Excellence
               </span>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
               {onOpenBazaarTrust && (
                 <button
                   type="button"
@@ -58,7 +64,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('role')}
-                className="px-5 py-2.5 rounded-xl bg-[#D97706] hover:bg-amber-600 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[42px] cursor-pointer"
+                className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-[#D97706] hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] sm:min-h-[42px] cursor-pointer"
               >
                 Get Started
               </button>
@@ -66,18 +72,44 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-8 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-7 space-y-6">
-            <p className="text-sm font-medium text-[#D97706] dark:text-[#F59E0B]">
-              Hikmora · Wisdom for Excellence · Classes 6–12
+        <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-8 lg:py-12 pb-24 space-y-10">
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 dark:border-amber-400/15 pb-3.5"
+          >
+            <p className="text-sm sm:text-base font-medium text-[#065F46] dark:text-amber-200">
+              {greeting}
             </p>
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-semibold text-[#1C1917] dark:text-[#F8FAFC] tracking-tight leading-[1.1] [text-wrap:balance]">
-              Ethical Halal learning, grounded in faith and safety.
+            <div className="flex items-center gap-1" role="group" aria-label="Language">
+              {COMPANION_LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLanguage(opt.code)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    language === opt.code
+                      ? 'bg-[#065F46] text-white'
+                      : 'text-stone-600 dark:text-emerald-100/80 hover:bg-stone-900/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {opt.native}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 space-y-6 flex flex-col justify-center">
+            <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] text-[#D97706] dark:text-[#F59E0B]">
+              Qalbi OS · Wisdom for Excellence · Classes 6–12
+            </p>
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-semibold text-[#1C1917] dark:text-[#F8FAFC] tracking-tight leading-[1.08] [text-wrap:balance]">
+              Calm, faith-grounded learning for the whole family.
             </h1>
-            <p className="text-base sm:text-lg text-slate-600 dark:text-emerald-100/90 max-w-xl leading-relaxed">
-              Hikmora pairs a patient, step-by-step Islamic-values AI tutor and
-              Maktabat al-Hikmah offline library for students with a zero-reading
-              multilingual voice hub and live safety shield for parents.
+            <p className="text-base sm:text-lg text-stone-600 dark:text-emerald-100/90 max-w-xl leading-relaxed">
+              Qalbi OS brings together a gentle study companion, the Maktabat
+              al-Hikmah offline library, a 4-language parent voice hub, and the
+              local BazaarTrust directory—designed to feel like home.
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3">
@@ -95,7 +127,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
                 className="inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-white dark:bg-[#064E3B] border-2 border-[#065F46] dark:border-[#F59E0B] text-[#065F46] dark:text-[#F8FAFC] text-base font-semibold hover:bg-emerald-50 dark:hover:bg-[#042F2E] active:scale-[0.99] transition-all shadow-xs min-h-[52px] cursor-pointer"
               >
                 <PlayCircle className="w-5 h-5 text-[#D97706] dark:text-[#F59E0B] shrink-0" />
-                Watch How Hikmora Works (2 Min)
+                Watch How Qalbi OS Works (2 Min)
               </button>
               <PWAInstallButton variant="hero" />
             </div>
@@ -153,27 +185,12 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-md aspect-square rounded-3xl overflow-hidden bg-white dark:bg-[#064E3B] border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/30 shadow-sm relative">
-              {!imgError ? (
-                <img
-                  src="/src/assets/images/ilmsafe_arch_emblem_1795097812578.jpg"
-                  alt="Hikmora emerald Islamic arch framing an open book and glowing brass lantern"
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgError(true)}
-                  className="w-full h-full object-cover scale-105"
-                />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-[#065F46] to-emerald-900 flex flex-col items-center justify-center p-10 text-white text-center">
-                  <ShieldCheck className="w-16 h-16 text-amber-400 mb-4" />
-                  <p className="font-display text-3xl font-semibold">Hikmora</p>
-                  <p className="text-sm text-emerald-100 mt-2">
-                    Wisdom for Excellence
-                  </p>
-                </div>
-              )}
-            </div>
+          <div className="lg:col-span-5 flex">
+            <CompanionProfileCard className="w-full" />
           </div>
+          </div>
+
+          <FocusPresetsCard />
         </main>
       </div>
     );
@@ -183,20 +200,20 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
     <div className="min-h-screen flex flex-col">
       <header className="relative overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm">
         <QalamStarWatermark className="hidden sm:block absolute right-6 top-1/2 -translate-y-1/2 w-40 h-24" />
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-6 py-4 flex items-center justify-between gap-6">
+        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-6">
           <button
             type="button"
             onClick={() => setStep('splash')}
             className="text-left whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span className="font-display text-2xl font-semibold tracking-tight text-white block leading-none">
-              Hikmora
+            <span className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white block leading-none">
+              Qalbi OS
             </span>
             <span className="text-[11px] font-medium text-amber-300 tracking-wide block mt-0.5">
               Wisdom for Excellence
             </span>
           </button>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
             {onOpenBazaarTrust && (
               <button
                 type="button"
@@ -217,17 +234,17 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-6 py-8 lg:py-12 flex flex-col justify-center">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-6 py-8 lg:py-12 pb-24 flex flex-col justify-center">
         <div className="text-center max-w-xl mx-auto mb-10">
           <p className="text-sm font-medium text-[#D97706] dark:text-[#F59E0B] mb-2">
-            Assalamu Alaikum
+            {greeting}
           </p>
           <h1 className="text-3xl sm:text-4xl font-semibold text-[#1C1917] dark:text-[#F8FAFC] tracking-tight [text-wrap:balance]">
-            Who is using Hikmora today?
+            Who is visiting Qalbi OS today?
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-emerald-100/85 mt-2.5">
-            Parent and Student accounts stay synchronized in real time via a
-            secure 6-character Pairing Code.
+          <p className="text-sm sm:text-base text-stone-600 dark:text-emerald-100/85 mt-2.5">
+            Parent and Student spaces stay gently in sync with a secure
+            6-character Pairing Code.
           </p>
         </div>
 
@@ -236,7 +253,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
           <button
             type="button"
             onClick={() => onSelectRole('student')}
-            className="group text-left bg-white dark:bg-[#064E3B] rounded-3xl border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/30 hover:border-[#065F46] dark:hover:border-[#F59E0B] p-8 transition-all shadow-sm hover:shadow-md flex flex-col justify-between focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#065F46] cursor-pointer"
+            className="group text-left qalbi-sand-card rounded-3xl hover:border-[#065F46] dark:hover:border-[#F59E0B] p-8 transition-all hover:shadow-md flex flex-col justify-between focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#065F46] cursor-pointer"
           >
             <div>
               <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-[#042F2E] text-[#065F46] dark:text-[#F59E0B] flex items-center justify-center mb-6 group-hover:bg-[#065F46] group-hover:text-white transition-colors">

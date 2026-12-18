@@ -4,7 +4,6 @@ import {
   Coins,
   KeyRound,
   Link2,
-  Lock,
   Play,
   Plus,
   Search,
@@ -39,6 +38,9 @@ import type {
   VideoCategory,
 } from '../lib/types';
 import { PinPadModal } from './PinPadModal';
+import { CompanionAvatar } from './CompanionAvatar';
+import { useCompanion } from '../lib/companionContext';
+import { COMPANION_UI, formatTemplate } from '../lib/companionI18n';
 
 interface SafeVideoVaultViewProps {
   mode: 'student' | 'parent';
@@ -47,7 +49,9 @@ interface SafeVideoVaultViewProps {
   toolkit: ToolkitState;
   approvedVideos: ApprovedVideo[];
   pinOverrideActive: boolean;
+  studyLockOverride?: boolean;
   onRequestPinOverride: () => void;
+  onOpenPrayerPause?: () => void;
   onGoToDailyQuiz?: () => void;
   onGoToLibrary?: () => void;
 }
@@ -70,10 +74,14 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
   toolkit,
   approvedVideos,
   pinOverrideActive,
+  studyLockOverride = false,
   onRequestPinOverride,
+  onOpenPrayerPause,
   onGoToDailyQuiz,
   onGoToLibrary,
 }) => {
+  const { name: companionName, language: companionLang, isVaultPauseUnlocked } = useCompanion();
+  const companionUi = COMPANION_UI[companionLang];
   const [categoryFilter, setCategoryFilter] = useState<'All' | VideoCategory>('All');
   const [activeVideo, setActiveVideo] = useState<UnifiedVideoItem | null>(null);
   const [secondsTicking, setSecondsTicking] = useState(60);
@@ -122,9 +130,10 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
     toolkit.dailyQuizCompleted || toolkit.dailyAdhkarCompleted;
   const isModuleLocked =
     mode === 'student' &&
-    toolkit.lockVideoVault &&
+    (toolkit.lockVideoVault || studyLockOverride) &&
     !targetCompleted &&
-    !pinOverrideActive;
+    !pinOverrideActive &&
+    !(studyLockOverride && !toolkit.lockVideoVault && isVaultPauseUnlocked);
 
   const hasMinutesOrOverride =
     mode === 'parent' || toolkit.walletBalanceMinutes > 0 || pinOverrideActive;
@@ -224,7 +233,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
               if (remaining <= 0) {
                 setActiveVideo(null);
                 setVaultMsg(
-                  'Reward time finished! Complete another study or worship target to add more minutes.'
+                  formatTemplate(companionUi.vaultRewardDone, { name: companionName })
                 );
               }
             })
@@ -373,25 +382,34 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
 
   if (isModuleLocked) {
     return (
-      <section className="bg-white dark:bg-[#064E3B] rounded-3xl border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/30 p-8 text-center max-w-2xl mx-auto shadow-sm space-y-5">
-        <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-[#042F2E] text-[#D97706] dark:text-[#F59E0B] mx-auto flex items-center justify-center">
-          <Lock className="w-7 h-7" />
-        </div>
+      <section className="qalbi-sand-card rounded-3xl p-8 text-center max-w-2xl mx-auto space-y-5">
+        <CompanionAvatar
+          mood="resting"
+          name={companionName}
+          className="w-24 h-24 rounded-2xl mx-auto border border-amber-700/20 shadow-sm"
+        />
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-[#D97706] dark:text-[#F59E0B]">
-            In-App Study Lock · Worship &amp; Study First
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#D97706] dark:text-[#F59E0B]">
+            {companionName} · Study Lock
           </p>
-          <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-[#F8FAFC]">
-            Safe Video Vault Is Paused Until Daily Target
+          <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-[#F8FAFC]">
+            {companionUi.vaultLockedTitle}
           </h2>
-          <p className="text-sm text-slate-600 dark:text-emerald-100/85 max-w-md mx-auto">
-            Complete your 10-minute Math/Science practice quiz OR your daily Surah
-            and Adhkar goal in Maktabat al-Hikmah to earn +30 reward minutes and unlock
-            the Safe Video Vault.
+          <p className="text-sm text-stone-600 dark:text-emerald-100/85 max-w-md mx-auto leading-relaxed">
+            {formatTemplate(companionUi.vaultLockedBody, { name: companionName })}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          {onOpenPrayerPause && !toolkit.lockVideoVault && (
+            <button
+              type="button"
+              onClick={onOpenPrayerPause}
+              className="px-5 py-3 rounded-xl bg-[#065F46] hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold min-h-[44px] cursor-pointer"
+            >
+              {companionUi.vaultUnlockPause}
+            </button>
+          )}
           {onGoToDailyQuiz && (
             <button
               type="button"
@@ -486,7 +504,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors min-h-[36px] cursor-pointer ${
                   categoryFilter === cat
                     ? 'bg-[#065F46] dark:bg-[#F59E0B] text-white dark:text-slate-950'
-                    : 'bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20 text-slate-700 dark:text-emerald-100'
+                    : 'bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20 text-slate-700 dark:text-emerald-100'
                 }`}
               >
                 {cat}
@@ -499,7 +517,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
         {mode === 'student' && (
           <form
             onSubmit={(e) => void handleStudentContentCheck(e)}
-            className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center"
+            className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center"
           >
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -561,7 +579,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
         {parentPasteUnlocked && (
           <form
             onSubmit={(e) => void handleWhitelistSubmit(e)}
-            className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+            className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
           >
             <div className="md:col-span-5">
               <label className="block text-xs font-semibold text-slate-700 dark:text-emerald-100 mb-1">
@@ -699,7 +717,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
                   </h4>
                   <p className="text-xs text-emerald-100 max-w-sm">
                     External YouTube end-screen recommendations are hidden so focus stays
-                    protected inside Hikmora.
+                    protected inside Qalbi OS.
                   </p>
                   <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
@@ -736,7 +754,7 @@ export const SafeVideoVaultView: React.FC<SafeVideoVaultViewProps> = ({
                 className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-colors ${
                   isPlayingThis
                     ? 'bg-emerald-50/70 dark:bg-[#042F2E] border-[#065F46] dark:border-[#F59E0B]'
-                    : 'bg-[#FAF9F6] dark:bg-[#042F2E] border-stone-200 dark:border-[#F59E0B]/20'
+                    : 'bg-[#FAF8F5] dark:bg-[#042F2E] border-stone-200 dark:border-[#F59E0B]/20'
                 }`}
               >
                 <div>

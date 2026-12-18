@@ -20,6 +20,7 @@ interface GuidedFocusTimerProps {
   family: FamilyDoc;
   actorUid: string;
   defaultSubject?: string;
+  onSessionComplete?: (minutes: number) => void;
 }
 
 const PRESET_MINUTES = [15, 25, 45] as const;
@@ -28,6 +29,7 @@ export const GuidedFocusTimer: React.FC<GuidedFocusTimerProps> = ({
   family,
   actorUid,
   defaultSubject = 'Math',
+  onSessionComplete,
 }) => {
   const [presetMinutes, setPresetMinutes] = useState<number>(25);
   const [subject, setSubject] = useState<string>(defaultSubject);
@@ -103,6 +105,7 @@ export const GuidedFocusTimer: React.FC<GuidedFocusTimerProps> = ({
           setStatusMessage(
             `MashaAllah! Completed ${presetMinutes} min ${subject} focus session (+${presetMinutes} study min logged).`
           );
+          onSessionComplete?.(presetMinutes);
         })
         .catch((err) => {
           setStatusMessage(
@@ -110,7 +113,7 @@ export const GuidedFocusTimer: React.FC<GuidedFocusTimerProps> = ({
           );
         });
     }
-  }, [actorUid, playChime, presetMinutes, remainingSec, running, subject]);
+  }, [actorUid, onSessionComplete, playChime, presetMinutes, remainingSec, running, subject]);
 
   // Tab-Switch / Blur Distraction Listener while focus session is active
   useEffect(() => {
@@ -168,7 +171,8 @@ export const GuidedFocusTimer: React.FC<GuidedFocusTimerProps> = ({
     setRunning(false);
     try {
       await logFocusSessionCompleted(family, actorUid, elapsedMins, subject);
-      setStatusMessage(`Logged ${elapsedMins} focused minutes for ${subject}.`);
+      setStatusMessage(`MashaAllah! Logged ${elapsedMins} focused minutes for ${subject}.`);
+      onSessionComplete?.(elapsedMins);
       setRemainingSec(presetMinutes * 60);
     } catch (err) {
       setStatusMessage(formatReadableError(err, 'Could not save focus time.'));
@@ -325,7 +329,7 @@ export const GuidedFocusTimer: React.FC<GuidedFocusTimerProps> = ({
                   Tab-Switch Distraction Alert Logged to Parent Hub
                 </p>
                 <p className="text-xs text-amber-900 dark:text-amber-100/90 mt-0.5">
-                  You left the Hikmora study tab during your {presetMinutes}-minute{' '}
+                  You left the Qalbi OS study tab during your {presetMinutes}-minute{' '}
                   {subject} session. Stay on this screen and tap Resume Focus to continue.
                 </p>
               </div>

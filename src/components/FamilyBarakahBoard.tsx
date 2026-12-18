@@ -182,7 +182,7 @@ export const FamilyBarakahBoard: React.FC<FamilyBarakahBoardProps> = ({
       {editing && mode === 'parent' && (
         <form
           onSubmit={(e) => void handleSaveConfig(e)}
-          className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-3"
+          className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-3"
         >
           <div className="flex flex-wrap gap-1.5">
             {PRESET_CHALLENGES.map((preset) => (
@@ -245,7 +245,7 @@ export const FamilyBarakahBoard: React.FC<FamilyBarakahBoardProps> = ({
       )}
 
       {/* Active Goal + 7-Day Visual Streak */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -264,19 +264,19 @@ export const FamilyBarakahBoard: React.FC<FamilyBarakahBoardProps> = ({
         </div>
 
         {/* 7-Day Visual Streak Tracker */}
-        <div className="grid grid-cols-7 gap-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {[1, 2, 3, 4, 5, 6, 7].map((dayNum) => {
             const done = dayNum <= streakDays;
             return (
               <div
                 key={dayNum}
-                className={`py-2.5 rounded-xl border text-center transition-colors ${
+                className={`py-2 sm:py-2.5 px-0.5 rounded-xl border text-center transition-colors min-w-0 ${
                   done
                     ? 'bg-[#065F46] dark:bg-[#F59E0B] border-[#065F46] dark:border-[#F59E0B] text-white dark:text-slate-950'
                     : 'bg-white dark:bg-[#064E3B] border-stone-200 dark:border-[#F59E0B]/20 text-slate-500 dark:text-emerald-200/70'
                 }`}
               >
-                <p className="text-[10px] font-semibold">Day {dayNum}</p>
+                <p className="text-[9px] sm:text-[10px] font-semibold truncate">D{dayNum}</p>
                 <div className="mt-1 flex justify-center">
                   {done ? (
                     <Check className="w-3.5 h-3.5" />
@@ -335,7 +335,7 @@ export const FamilyBarakahBoard: React.FC<FamilyBarakahBoardProps> = ({
             {toolkit.barakahBadges.map((badge, idx) => (
               <div
                 key={badge}
-                className="p-3 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-amber-200/80 dark:border-[#F59E0B]/30 flex items-center gap-3"
+                className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-amber-200/80 dark:border-[#F59E0B]/30 flex items-center gap-3"
               >
                 <IslamicGeometricBadgeSvg variant={idx} />
                 <div className="min-w-0">

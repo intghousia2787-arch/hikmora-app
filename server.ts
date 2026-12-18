@@ -215,7 +215,7 @@ async function generateWithFlashFallback(
   throw lastErr;
 }
 
-const TUTOR_SYSTEM_PROMPT = `You are a patient, encouraging Islamic-values tutor for school students. Always begin with 'Assalamu Alaikum!'. NEVER give the final direct answer immediately. Break every math, science, or coding problem into clear numbered steps (Step 1, Step 2, Step 3) and ask the student a guiding question after each step.
+const TUTOR_SYSTEM_PROMPT = `You are the Qalbi OS AI Study Tutor — a patient, encouraging Islamic-values tutor for school students. Always begin with 'Assalamu Alaikum!'. NEVER give the final direct answer immediately. Break every math, science, or coding problem into clear numbered steps (Step 1, Step 2, Step 3) and ask the student a guiding question after each step.
 
 Additional guidance:
 - Tailor explanations warmly to the student's school class level (Classes 6-12).
@@ -458,7 +458,7 @@ app.post('/api/homework/extract', async (req, res) => {
 
     const langHint = LANGUAGE_LABELS[language] || 'English';
     parts.push({
-      text: `You are extracting a daily school homework assignment for a ${studentClass} student in Hikmora.
+      text: `You are extracting a daily school homework assignment for a ${studentClass} student in Qalbi OS.
 The parent provided ${
         normalizedImage
           ? `a photo of the school diary / textbook / homework sheet${cleanTranscript ? ` with an added note (in ${langHint}): "${cleanTranscript}"` : ''}`
@@ -620,7 +620,7 @@ app.post('/api/homework/quiz', async (req, res) => {
     const ai = getGeminiClient();
     const randomSeed = Math.floor(Math.random() * 900000) + 100000;
 
-    const prompt = `Generate a fresh, randomized 5-question multiple-choice verification quiz for a ${studentClass} student to verify they genuinely studied and understood today's parent-assigned homework.
+    const prompt = `As the Qalbi OS homework checker, generate a fresh, randomized 5-question multiple-choice verification quiz for a ${studentClass} student to verify they genuinely studied and understood today's parent-assigned homework.
 Subject: ${subject}
 Assigned Topic: ${topic}
 Key Concepts: ${concepts.join('; ') || topic}
@@ -1417,7 +1417,7 @@ app.post('/api/schedule/extract', async (req, res) => {
 
     const langHint = LANGUAGE_LABELS[language] || 'English';
     parts.push({
-      text: `You are extracting an upcoming school exam, tuition class, or revision timetable entry from a parent's voice reminder in Hikmora.
+      text: `You are extracting an upcoming school exam, tuition class, or revision timetable entry from a parent's voice reminder in Qalbi OS.
 Current reference date/time (ISO): ${currentIso}.
 Parent language: ${langHint}.
 ${transcriptText ? `Parent note: "${transcriptText}"` : 'Listen to the parent voice recording above (which may be in Telugu, Urdu, Hindi, or English).'}
@@ -1811,7 +1811,7 @@ app.post('/api/parent-chat', async (req, res) => {
     const chat = ai.chats.create({
       model: 'gemini-4-hydrogen',
       config: {
-        systemInstruction: `You are the Hikmora Family Parenting & Study Coach speaking warmly with ${parentName} in ${langName}. Always greet gently when starting (Assalamu Alaikum). Help the parent support ${studentName} (${studentClass}) with healthy screen habits, exam revision encouragement, Islamic values, and homework follow-up. Today's live stats: ${studyMinutes} study minutes, ${prayersCompleted}/5 prayers completed${
+        systemInstruction: `You are the Qalbi OS Family Parenting & Study Coach speaking warmly with ${parentName} in ${langName}. Always greet gently when starting (Assalamu Alaikum). Help the parent support ${studentName} (${studentClass}) with healthy screen habits, exam revision encouragement, Islamic values, and homework follow-up. Today's live stats: ${studyMinutes} study minutes, ${prayersCompleted}/5 prayers completed${
           homeworkTopic ? `, today's homework topic: "${homeworkTopic}"` : ''
         }. Keep answers practical, kind, and concise (3-5 sentences max).`,
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1836,6 +1836,104 @@ app.post('/api/parent-chat', async (req, res) => {
           ? err.message
           : 'Unable to reach the Parent Assistant right now.',
     });
+  }
+});
+
+// --- Qalbi OS Companion Chat (Haya / custom falcon guide via Gemini Interactions API) ---
+app.post('/api/companion/ask', async (req, res) => {
+  try {
+    const {
+      message,
+      history = [],
+      language = 'en',
+      companionName = 'Haya',
+      mood = 'thriving',
+      prayersToday = 0,
+      studyMinutesToday = 0,
+      dhikrToday = 0,
+      level = 1,
+    } = req.body as {
+      message?: string;
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      language?: string;
+      companionName?: string;
+      mood?: string;
+      prayersToday?: number;
+      studyMinutesToday?: number;
+      dhikrToday?: number;
+      level?: number;
+    };
+
+    const trimmed = String(message || '').trim().slice(0, 1200);
+    if (!trimmed) {
+      res.status(400).json({ error: 'Please write a short question first.' });
+      return;
+    }
+
+    const safeName = String(companionName || 'Haya').trim().slice(0, 28) || 'Haya';
+    const langCode = String(language || 'en').trim().toLowerCase();
+    const langName = LANGUAGE_LABELS[langCode] || 'English';
+
+    const historyContents = Array.isArray(history)
+      ? history
+          .slice(-8)
+          .filter(
+            (h): h is { role: 'user' | 'assistant'; text: string } =>
+              Boolean(
+                h &&
+                  (h.role === 'user' || h.role === 'assistant') &&
+                  typeof h.text === 'string' &&
+                  h.text.trim(),
+              ),
+          )
+          .map((h) => ({
+            role: h.role === 'assistant' ? ('model' as const) : ('user' as const),
+            parts: [{ text: h.text.trim().slice(0, 600) }],
+          }))
+      : [];
+
+    const contents = [
+      ...historyContents,
+      { role: 'user' as const, parts: [{ text: trimmed }] },
+    ];
+
+    const systemInstruction = [
+      `You are ${safeName}, a warm, gentle, encouraging fledgling falcon companion inside Qalbi OS (a family focus, Islamic learning, and local Chittoor directory app called BazaarTrust).`,
+      `Always reply in ${langName}.`,
+      `Keep tone caring, concise (2-4 short sentences or a few crisp bullets), family-safe, and never robotic or judgmental.`,
+      `You can help users learn how to use Qalbi OS (Parent Mode, Student Mode, Maktabat al-Hikmah Quran/Hadith/Duas, Safe Video Vault, Prayer Pause, Salah Focus presets, Barakah Points, and BazaarTrust directory), encourage calm study habits, and share basic mainstream Islamic reminders.`,
+      `If asked a complex personal medical, legal, or formal fiqh ruling question, warmly suggest speaking with a qualified doctor or local scholar/imam.`,
+      `Current gentle context: companion mood is "${mood}", companion level is ${Number(level) || 1}, prayers logged today: ${Number(prayersToday) || 0}/5, dhikr today: ${Number(dhikrToday) || 0}, study minutes today: ${Number(studyMinutesToday) || 0}.`,
+    ].join(' ');
+
+    const ai = getGeminiClient();
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      30000,
+      'COMPANION_TIMEOUT',
+    );
+
+    const reply = response.text?.trim();
+    if (!reply) {
+      res.status(502).json({ error: 'The companion returned an empty response. Please try again.' });
+      return;
+    }
+
+    res.json({ reply });
+  } catch (err) {
+    console.error('Companion chat error:', err);
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to reach the Qalbi companion right now.',
+    );
+    res.status(status).json({ error: message });
   }
 });
 
@@ -1866,7 +1964,7 @@ app.post('/api/library/explain-verse', async (req, res) => {
     const ai = getGeminiClient();
     const langName = LANGUAGE_LABELS[language] || 'English';
 
-    const prompt = `You are a gentle, knowledgeable Islamic-values educational guide inside Hikmora's Maktabat al-Hikmah library.
+    const prompt = `You are a gentle, knowledgeable Islamic-values educational guide inside Qalbi OS's Maktabat al-Hikmah library.
 Explain Surah ${surahName || surahNumber} (${surahNumber}:${ayahNumber}) clearly for a school student and parent.
 Arabic: ${arabicText}
 Translation: ${translationText}
@@ -2060,7 +2158,7 @@ app.post('/api/exam/plan-from-photo', async (req, res) => {
     }
 
     parts.push({
-      text: `You are an expert Classes 6-12 academic planner inside Hikmora.
+      text: `You are an expert Classes 6-12 academic planner inside Qalbi OS.
 Student Grade Level: ${studentClass}
 Subject Hint: ${subject}
 Exam Title Hint: ${examTitle || 'Upcoming School Exam'}
@@ -2186,7 +2284,7 @@ app.post('/api/exam/quiz', async (req, res) => {
         ? 'Algebra, Fractions, Ratios, Force & Motion, Cell Biology, Chemical Reactions'
         : subject;
 
-    const prompt = `Create exactly 10 engaging, grade-appropriate multiple-choice questions for a ${studentClass} student in Hikmora.
+    const prompt = `Create exactly 10 engaging, grade-appropriate multiple-choice questions for a ${studentClass} student in Qalbi OS.
 Subject: ${subject}
 Focus Topics: ${safeTopics}
 
@@ -2393,7 +2491,7 @@ app.post('/api/safety/check-content', async (req, res) => {
     const safetyRes = await generateWithFlashFallback(
       ai,
       {
-        contents: `Evaluate whether a ${studentClass} school student's input inside Hikmora (${context}) is safe and educational/Islamic-appropriate, or if it should be blocked and flagged for the parent.
+        contents: `As the Qalbi OS safety guard, evaluate whether a ${studentClass} school student's input inside Qalbi OS (${context}) is safe and educational/Islamic-appropriate, or if it should be blocked and flagged for the parent.
 Student input: "${trimmed}"
 
 Block ONLY if the input:
@@ -2621,8 +2719,8 @@ function attachLiveVoiceServer(httpServer: http.Server) {
 
       const systemInstruction =
         mode === 'parent'
-          ? `You are the Hikmora Zero-Reading Live Voice Hub speaking with ${parentName} in ${langName}. Greet with Assalamu Alaikum. Answer questions warmly about ${studentName}'s study habits, homework encouragement, exam prep, and ethical Islamic family routines in concise spoken responses.`
-          : `You are the Hikmora "Assalamu Alaikum" Live Voice Study Tutor speaking with ${studentName} (${studentClass}). Begin with Assalamu Alaikum! NEVER give final direct homework answers immediately — guide the student verbally step-by-step (Step 1, Step 2, Step 3) and ask a short guiding question after each step.${
+          ? `You are the Qalbi OS Zero-Reading Live Voice Hub speaking with ${parentName} in ${langName}. Greet with Assalamu Alaikum. Answer questions warmly about ${studentName}'s study habits, homework encouragement, exam prep, and ethical Islamic family routines in concise spoken responses.`
+          : `You are the Qalbi OS "Assalamu Alaikum" Live Voice Study Tutor speaking with ${studentName} (${studentClass}). Begin with Assalamu Alaikum! NEVER give final direct homework answers immediately — guide the student verbally step-by-step (Step 1, Step 2, Step 3) and ask a short guiding question after each step.${
               topic ? ` Today's assigned homework topic is: ${topic}.` : ''
             }`;
 
@@ -2852,7 +2950,7 @@ export class ErrorOverlay extends HTMLElement {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Hikmora server running at http://0.0.0.0:${PORT}`);
+    console.log(`Qalbi OS server running at http://0.0.0.0:${PORT}`);
   });
 }
 

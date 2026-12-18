@@ -10,8 +10,10 @@
 }
 
 :root {
-  --hikmora-canvas: #FAF9F6;
+  --hikmora-canvas: #FAF8F5;
   --hikmora-surface: #FFFFFF;
+  --hikmora-sand: #F5EFE6;
+  --hikmora-sand-subtle: #EFE7DA;
   --hikmora-border: rgba(6, 95, 70, 0.14);
   --hikmora-primary: #065F46;
   --hikmora-accent: #D97706;
@@ -20,6 +22,8 @@
 .dark {
   --hikmora-canvas: #042F2E;
   --hikmora-surface: #064E3B;
+  --hikmora-sand: rgba(6, 78, 59, 0.88);
+  --hikmora-sand-subtle: rgba(4, 47, 46, 0.78);
   --hikmora-border: rgba(245, 158, 11, 0.25);
   --hikmora-primary: #065F46;
   --hikmora-accent: #F59E0B;
@@ -29,10 +33,16 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   h1, h2, .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
   }
 }
 
@@ -44,12 +54,34 @@
   font-family: "Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif;
 }
 
-/* Global Hikmora Background: Crisp Alabaster Ivory (#FAF9F6) with fixed 4% Emerald 8-pointed lattice SVG */
+/* Global Qalbi OS Background: Warm Ivory (#FAF8F5) with fixed 3% Emerald 8-pointed lattice SVG */
 .hikmora-global-bg {
-  background-color: #FAF9F6;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23065F46' stroke-opacity='0.04' stroke-width='1'%3E%3Cpolygon points='40,6 49,31 74,40 49,49 40,74 31,49 6,40 31,31'/%3E%3Crect x='18' y='18' width='44' height='44' transform='rotate(45 40 40)'/%3E%3Ccircle cx='40' cy='40' r='8'/%3E%3Cpath d='M0 0 L14 14 M80 0 L66 14 M0 80 L14 66 M80 80 L66 66'/%3E%3C/g%3E%3C/svg%3E");
+  background-color: #FAF8F5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23065F46' stroke-opacity='0.03' stroke-width='1'%3E%3Cpolygon points='40,6 49,31 74,40 49,49 40,74 31,49 6,40 31,31'/%3E%3Crect x='18' y='18' width='44' height='44' transform='rotate(45 40 40)'/%3E%3Ccircle cx='40' cy='40' r='8'/%3E%3Cpath d='M0 0 L14 14 M80 0 L66 14 M0 80 L14 66 M80 80 L66 66'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 80px 80px;
   background-attachment: fixed;
+}
+
+.qalbi-sand-card {
+  background-color: var(--hikmora-sand);
+  border: 1px solid rgba(180, 140, 88, 0.24);
+  box-shadow: 0 12px 30px -18px rgba(6, 95, 70, 0.22);
+}
+
+.dark .qalbi-sand-card {
+  background-color: rgba(6, 78, 59, 0.88);
+  border-color: rgba(245, 158, 11, 0.24);
+  box-shadow: 0 16px 36px -20px rgba(0, 0, 0, 0.55);
+}
+
+.qalbi-sand-subtle {
+  background-color: var(--hikmora-sand-subtle);
+  border: 1px solid rgba(180, 140, 88, 0.2);
+}
+
+.dark .qalbi-sand-subtle {
+  background-color: rgba(4, 47, 46, 0.78);
+  border-color: rgba(245, 158, 11, 0.2);
 }
 
 .dark .hikmora-global-bg {
@@ -123,13 +155,43 @@
   animation: barEqualizer 0.7s ease-in-out 0.1s infinite;
 }
 
+@keyframes hayaFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes hayaPop {
+  0% {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.haya-float {
+  animation: hayaFloat 4.2s ease-in-out infinite;
+}
+
+.haya-pop {
+  animation: hayaPop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-voice-wave,
   .animate-voice-wave-delayed,
   .animate-eq-1,
   .animate-eq-2,
   .animate-eq-3,
-  .animate-eq-4 {
+  .animate-eq-4,
+  .haya-float,
+  .haya-pop {
     animation: none !important;
   }
 }

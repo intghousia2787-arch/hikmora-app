@@ -49,6 +49,7 @@ import {
   ListingDetailModal,
 } from './BazaarTrustModals';
 import { BAZAAR_CATEGORY_ICONS, BazaarListingMedia } from './BazaarTrustShared';
+import { PWAInstallButton } from './PWAInstallControls';
 
 interface BazaarTrustViewProps {
   embedded?: boolean;
@@ -465,9 +466,12 @@ export const BazaarTrustView: React.FC<BazaarTrustViewProps> = ({
               </button>
             )}
             {!embedded && (
-              <div className="bg-[#065F46] dark:bg-[#064E3B] rounded-xl">
-                <ThemeToggleButton />
-              </div>
+              <>
+                <PWAInstallButton variant="surface" />
+                <div className="bg-[#065F46] dark:bg-[#064E3B] rounded-xl">
+                  <ThemeToggleButton />
+                </div>
+              </>
             )}
           </div>
         </div>

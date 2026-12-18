@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('Hikmora ErrorBoundary caught:', error);
+    console.error('Qalbi OS ErrorBoundary caught:', error);
   }
 
   render() {
@@ -45,13 +45,13 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#042F2E] flex items-center justify-center p-6">
+        <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#042F2E] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white dark:bg-[#064E3B] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/30 p-8 text-center shadow-sm">
             <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-[#042F2E] text-[#D97706] dark:text-[#F59E0B] flex items-center justify-center mx-auto mb-5">
               <ShieldAlert className="w-7 h-7" />
             </div>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-[#F8FAFC] mb-2">
-              Something interrupted Hikmora
+              Something interrupted Qalbi OS
             </h2>
             <p className="text-sm text-slate-600 dark:text-emerald-100/85 mb-6 break-words">
               {displayDetail}

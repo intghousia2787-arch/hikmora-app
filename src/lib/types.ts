@@ -346,4 +346,46 @@ export interface ParentContentAlert {
   updatedAt?: Timestamp;
 }
 
+export type CompanionMood = 'thriving' | 'resting' | 'sleepy';
+
+export interface FocusPresetsState {
+  salahFocus: boolean;
+  jummahMode: boolean;
+  tahajjudCalm: boolean;
+  studyLock: boolean;
+}
+
+export interface CompanionProfileDoc {
+  parentUid: string;
+  studentUid: string;
+  name: string;
+  barakahPoints: number;
+  dhikrDateKey: string;
+  dhikrToday: number;
+  presetSalahFocus: boolean;
+  presetJummahMode: boolean;
+  presetTahajjudCalm: boolean;
+  presetStudyLock: boolean;
+  updatedAt?: Timestamp;
+}
+
+export const EMPTY_FOCUS_PRESETS: FocusPresetsState = {
+  salahFocus: true,
+  jummahMode: true,
+  tahajjudCalm: false,
+  studyLock: false,
+};
+
+export const EMPTY_COMPANION_PROFILE: Omit<CompanionProfileDoc, 'parentUid' | 'studentUid'> = {
+  name: 'Haya',
+  barakahPoints: 0,
+  dhikrDateKey: '',
+  dhikrToday: 0,
+  presetSalahFocus: true,
+  presetJummahMode: true,
+  presetTahajjudCalm: false,
+  presetStudyLock: false,
+};
+
+
 

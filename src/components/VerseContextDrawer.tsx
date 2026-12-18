@@ -100,7 +100,7 @@ export const VerseContextDrawer: React.FC<VerseContextDrawerProps> = ({
           <div>
             <p className="text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
-              Hikmora AI Study Tutor · Tafsir &amp; Context
+              Qalbi OS AI Study Tutor · Tafsir &amp; Context
             </p>
             <h2 className="font-display text-xl font-semibold mt-0.5">
               Surah {verse.surahNameEnglish} ({verse.surahNumber}:{verse.ayahNumber})
@@ -119,7 +119,7 @@ export const VerseContextDrawer: React.FC<VerseContextDrawerProps> = ({
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {/* Quoted Verse */}
-          <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
+          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
             {verse.arabicText && (
               <p
                 dir="rtl"
@@ -177,7 +177,7 @@ export const VerseContextDrawer: React.FC<VerseContextDrawerProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-1.5">
+              <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-1.5">
                 <p className="text-xs font-semibold text-[#D97706] dark:text-[#F59E0B]">
                   Historical &amp; Surah Context
                 </p>
@@ -187,7 +187,7 @@ export const VerseContextDrawer: React.FC<VerseContextDrawerProps> = ({
               </div>
 
               {data.keyVocabulary && data.keyVocabulary.length > 0 && (
-                <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-2">
+                <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-2">
                   <p className="text-xs font-semibold text-[#065F46] dark:text-[#F59E0B] flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5" />
                     Key Arabic Vocabulary

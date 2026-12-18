@@ -1297,7 +1297,7 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="text-xs font-semibold text-amber-300">
-                  Maktabat al-Hikmah · Hikmora Sacred Knowledge
+                  Maktabat al-Hikmah · Qalbi OS Sacred Knowledge
                 </span>
                 <span
                   dir="rtl"

@@ -35,7 +35,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
     {
       id: 'welcome',
       role: 'model',
-      text: `Assalamu Alaikum, ${family.parentName}! I’m your Hikmora Family Study & Parenting Coach. Ask me anything about supporting ${
+      text: `Assalamu Alaikum, ${family.parentName}! I’m your Qalbi OS Family Study & Parenting Coach. Ask me anything about supporting ${
         family.studentName || 'your child'
       }’s revision, screen balance, or daily Islamic habits.`,
     },
@@ -106,7 +106,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Hikmora Parent Guidance Chat"
+      aria-label="Qalbi OS Parent Guidance Chat"
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div className="max-w-xl w-full bg-white dark:bg-[#064E3B] rounded-3xl border border-stone-200 dark:border-[#F59E0B]/30 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
@@ -118,7 +118,7 @@ export const ParentCoachChatModal: React.FC<ParentCoachChatModalProps> = ({
                 Multi-Turn Family Guidance · Ethical Parenting Coach
               </p>
               <h2 className="font-display text-lg font-semibold">
-                Ask Hikmora Family Coach
+                Ask Qalbi OS Family Coach
               </h2>
             </div>
           </div>

@@ -337,7 +337,7 @@ export const BrainTrainingGames: React.FC<BrainTrainingGamesProps> = ({
 
       {activeGame === 'none' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col justify-between gap-4">
+          <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col justify-between gap-4">
             <div className="space-y-1.5">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] flex items-center justify-center">
                 <Brain className="w-5 h-5" />
@@ -364,7 +364,7 @@ export const BrainTrainingGames: React.FC<BrainTrainingGamesProps> = ({
             </button>
           </div>
 
-          <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col justify-between gap-4">
+          <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/25 flex flex-col justify-between gap-4">
             <div className="space-y-1.5">
               <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-[#064E3B] text-[#D97706] dark:text-[#F59E0B] flex items-center justify-center">
                 <Gamepad2 className="w-5 h-5" />
@@ -394,7 +394,7 @@ export const BrainTrainingGames: React.FC<BrainTrainingGamesProps> = ({
           </div>
         </div>
       ) : activeGame === 'math' ? (
-        <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-5">
+        <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-5">
           <div className="flex items-center justify-between text-xs">
             <span className="font-mono font-semibold text-[#065F46] dark:text-[#F59E0B] tabular-nums">
               Score: {mathScore} · Streak: {mathStreak}
@@ -439,7 +439,7 @@ export const BrainTrainingGames: React.FC<BrainTrainingGamesProps> = ({
           </div>
         </div>
       ) : (
-        <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-4">
+        <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 space-y-4">
           <div className="flex items-center justify-between text-xs">
             <span className="font-mono font-semibold text-[#065F46] dark:text-[#F59E0B] tabular-nums">
               Moves: {movesCount}
@@ -500,7 +500,7 @@ export const BrainTrainingGames: React.FC<BrainTrainingGamesProps> = ({
                       {card.label}
                     </span>
                   ) : (
-                    'Hikmora'
+                    'Qalbi OS'
                   )}
                 </button>
               );

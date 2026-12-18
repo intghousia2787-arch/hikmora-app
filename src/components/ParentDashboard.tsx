@@ -65,9 +65,13 @@ import {
   type ToolkitState,
 } from '../lib/types';
 import { BazaarTrustView } from './BazaarTrustView';
+import { CompanionProfileCard } from './CompanionProfileCard';
 import { ExamPlannerSection } from './ExamPlannerSection';
 import { FamilyBarakahBoard } from './FamilyBarakahBoard';
+import { FocusPresetsCard } from './FocusPresetsCard';
 import { QalamStarWatermark } from './HikmoraBrandMarks';
+import { useCompanion } from '../lib/companionContext';
+import { GREETINGS, getDaySlot, normalizeCompanionLang } from '../lib/companionI18n';
 import { IslamicLibraryView } from './IslamicLibraryView';
 import { LiveVoiceAssistantModal } from './LiveVoiceAssistantModal';
 import {
@@ -102,6 +106,8 @@ interface ParentDashboardProps {
   examPlans: ExamPlan[];
   contentAlerts: ParentContentAlert[];
   mapsApiKey: string;
+  initialTab?: 'hub' | 'videos' | 'exams' | 'library' | 'map' | 'bazaar';
+  embeddedInHub?: boolean;
   onSwitchToStudentMode: () => void;
   onSignOut: () => void;
 }
@@ -119,6 +125,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   examPlans,
   contentAlerts,
   mapsApiKey,
+  initialTab = 'hub',
+  embeddedInHub = false,
   onSwitchToStudentMode,
   onSignOut,
 }) => {
@@ -126,7 +134,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<
     'hub' | 'videos' | 'exams' | 'library' | 'map' | 'bazaar'
-  >('hub');
+  >(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [localAlerts, setLocalAlerts] = useState<ParentContentAlert[]>(() =>
     loadLocalContentAlerts(family.familyCode)
   );
@@ -368,10 +379,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       setVoiceState('loading');
 
       const sampleByLang: Record<SupportedLanguage, string> = {
-        en: 'Assalamu Alaikum! This is your Hikmora voice summary preview.',
-        ur: 'السلام علیکم! یہ آپ کے حکمورہ وائس خلاصے کا نمونہ ہے۔',
-        hi: 'अस्सलामु अलैकुम! यह आपके हिकमोरा वॉयस सारांश का नमूना है।',
-        te: 'అస్సలాము అలైకుమ్! ఇది మీ హిక్మోరా వాయిస్ సారాంశం నమూనా.',
+        en: 'Assalamu Alaikum! This is your Qalbi OS voice summary preview.',
+        ur: 'السلام علیکم! یہ آپ کے قلبی او ایس وائس خلاصے کا نمونہ ہے۔',
+        hi: 'अस्सलामु अलैकुम! यह आपके क़ल्बी ओएस वॉयस सारांश का नमूना है।',
+        te: 'అస్సలాము అలైకుమ్! ఇది మీ కల్బీ ఓఎస్ వాయిస్ సారాంశం నమూనా.',
       };
       const sampleText = sampleByLang[lang] || sampleByLang.en;
       const cacheKey = `preview:${lang}:${targetVoice}`;
@@ -620,9 +631,13 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     ]
   );
 
+  const { language: companionLang, setLanguage: setCompanionLanguage } = useCompanion();
+  const parentGreeting = GREETINGS[companionLang][getDaySlot()];
+
   const handleLanguageChange = async (nextLang: SupportedLanguage) => {
     stopSpeaking();
     setActionError('');
+    setCompanionLanguage(normalizeCompanionLang(nextLang));
     try {
       await updateParentLanguage(family.familyCode, actorUid, nextLang);
     } catch (err) {
@@ -676,15 +691,19 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   }
 
   return (
-    <div dir={copy.dir} className="min-h-screen pb-16">
+    <div dir={copy.dir} className="min-h-screen pb-24">
       {/* Main Top Header Banner: Deep Emerald Green (#065F46) + Warm Gold (#D97706) accent border + 8% Qalam-and-Star watermark */}
-      <header className="sticky top-0 z-30 relative overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm">
+      <header
+        className={`${
+          embeddedInHub ? 'relative z-20' : 'sticky top-0 z-30 relative'
+        } overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm`}
+      >
         <QalamStarWatermark className="hidden sm:block absolute right-4 top-1/2 -translate-y-1/2 w-40 h-24" />
         <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="shrink-0">
               <span className="font-display text-xl font-semibold text-white whitespace-nowrap block leading-none">
-                Hikmora
+                Qalbi OS
               </span>
               <span className="text-[10px] font-medium text-amber-300 tracking-wide whitespace-nowrap block mt-0.5">
                 Wisdom for Excellence
@@ -701,7 +720,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           {/* 4-Language Quick Toggle */}
           <div
             dir="ltr"
-            className="inline-flex items-center gap-1 p-1 bg-black/25 border border-white/15 rounded-xl"
+            className="inline-flex items-center gap-1 p-1 bg-black/25 border border-white/15 rounded-xl max-w-full overflow-x-auto"
             role="group"
             aria-label="Language selector"
           >
@@ -722,7 +741,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </div>
 
           {/* Hub Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <ParentAlertsBellButton
               compact
               unreadCount={unreadAlertsCount}
@@ -1014,6 +1033,13 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           />
         ) : (
           <div className="space-y-6">
+            <p className="text-sm sm:text-base font-medium text-[#065F46] dark:text-amber-200 px-1">
+              {parentGreeting}
+            </p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <CompanionProfileCard compact className="lg:col-span-6" />
+              <FocusPresetsCard className="lg:col-span-6" />
+            </div>
             {/* Hero 2-Column Core Hub: Traffic Light Safety Shield + Zero-Reading Voice Summary Player */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               {/* Traffic Light Safety Shield */}
@@ -1492,7 +1518,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         )}
 
         <div className="pt-4 border-t border-stone-200/70 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-emerald-200/80">
-          <span>Hikmora · Wisdom for Excellence</span>
+          <span>Qalbi OS · Wisdom for Excellence</span>
           <StoreReadinessButton compact />
         </div>
       </main>

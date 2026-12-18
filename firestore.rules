@@ -423,6 +423,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCompanionProfile(data) {
+      return data.keys().hasAll([
+          'parentUid', 'studentUid', 'name', 'barakahPoints', 'dhikrDateKey',
+          'dhikrToday', 'presetSalahFocus', 'presetJummahMode',
+          'presetTahajjudCalm', 'presetStudyLock', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentUid', 'studentUid', 'name', 'barakahPoints', 'dhikrDateKey',
+          'dhikrToday', 'presetSalahFocus', 'presetJummahMode',
+          'presetTahajjudCalm', 'presetStudyLock', 'updatedAt'
+        ])
+        && data.parentUid is string && isValidId(data.parentUid)
+        && data.studentUid is string && data.studentUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 28
+        && data.barakahPoints is int && data.barakahPoints >= 0 && data.barakahPoints <= 1000000
+        && data.dhikrDateKey is string && data.dhikrDateKey.size() == 10
+        && data.dhikrDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dhikrToday is int && data.dhikrToday >= 0 && data.dhikrToday <= 10000
+        && data.presetSalahFocus is bool
+        && data.presetJummahMode is bool
+        && data.presetTahajjudCalm is bool
+        && data.presetStudyLock is bool
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection: /users/{userId} (Pillar 6: PII Isolated to Owner) ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -1033,6 +1058,52 @@ service cloud.firestore {
           && isValidFamilyCode(familyCode)
           && isValidId(alertId)
           && existing().parentUid == request.auth.uid;
+      }
+
+      match /companion/{docId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyCode)
+          && docId == 'profile'
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          );
+
+        allow list: if false;
+        allow delete: if false;
+
+        allow create: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'profile'
+          && isValidCompanionProfile(incoming())
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid
+          && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid;
+
+        allow update: if isVerified()
+          && isValidFamilyCode(familyCode)
+          && docId == 'profile'
+          && isValidCompanionProfile(incoming())
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyCode))
+          && (
+            get(/databases/$(database)/documents/families/$(familyCode)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid == request.auth.uid
+          )
+          && incoming().parentUid == existing().parentUid
+          && (
+            incoming().studentUid == existing().studentUid
+            || (
+              existing().studentUid == ''
+              && incoming().studentUid == get(/databases/$(database)/documents/families/$(familyCode)).data.studentUid
+            )
+          );
       }
     }
   }

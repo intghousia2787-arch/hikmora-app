@@ -23,6 +23,7 @@ interface HomeworkQuizModalProps {
   onClose: () => void;
   onReviewWeakTopics: (weakTopics: string[]) => void;
   onRequestManualUnlock: () => void;
+  onPassed?: (scorePercent: number) => void;
 }
 
 const QUESTION_SECONDS = 45;
@@ -35,6 +36,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
   onClose,
   onReviewWeakTopics,
   onRequestManualUnlock,
+  onPassed,
 }) => {
   const [phase, setPhase] = useState<
     'loading' | 'active' | 'submitting' | 'sync_error' | 'passed' | 'failed' | 'cancelled' | 'error'
@@ -193,6 +195,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
           missedConcepts: missedList,
         });
         setPhase(passed ? 'passed' : 'failed');
+        if (passed) onPassed?.(scorePercent);
       } catch (err) {
         setErrorMsg(
           formatReadableError(
@@ -203,7 +206,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         setPhase('sync_error');
       }
     },
-    [actorUid, questions]
+    [actorUid, onPassed, questions]
   );
 
   const retrySyncAttempt = async () => {
@@ -216,6 +219,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         missedConcepts,
       });
       setPhase(pendingPassed ? 'passed' : 'failed');
+      if (pendingPassed) onPassed?.(finalScore);
     } catch (err) {
       setErrorMsg(
         formatReadableError(
@@ -307,7 +311,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
         <div className="px-6 py-4 bg-[#065F46] text-white flex items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs text-amber-300 font-medium">
-              Hikmora Homework Verification · 50% Required to Unlock
+              Qalbi OS Homework Verification · 50% Required to Unlock
             </p>
             <h2 className="font-display text-lg sm:text-xl font-semibold truncate">
               {family.homeworkSubject || 'Daily Homework'} — {family.homeworkTopic}
@@ -378,7 +382,7 @@ export const HomeworkQuizModal: React.FC<HomeworkQuizModalProps> = ({
                   Quiz Attempt Cancelled
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-emerald-100/85 mt-2 max-w-md mx-auto leading-relaxed">
-                  You left the Hikmora quiz screen for more than 3 seconds. To
+                  You left the Qalbi OS quiz screen for more than 3 seconds. To
                   keep verification fair and honest, please stay on this screen
                   without switching apps or tabs.
                 </p>

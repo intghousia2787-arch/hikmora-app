@@ -201,7 +201,7 @@ export const PinPadModal: React.FC<PinPadModalProps> = ({
       <div className="min-h-screen flex flex-col items-center justify-center p-5">
         <div className="mb-5 text-center">
           <span className="font-display text-2xl font-semibold text-[#065F46] dark:text-[#F59E0B] tracking-tight">
-            Hikmora
+            Qalbi OS
           </span>
         </div>
         {card}

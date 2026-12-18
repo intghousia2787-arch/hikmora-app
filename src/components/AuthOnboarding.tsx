@@ -325,7 +325,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           <div className="flex items-center gap-3">
             <div className="text-right">
               <span className="font-display text-xl font-semibold text-white block leading-none">
-                Hikmora
+                Qalbi OS
               </span>
               <span className="text-[10px] font-medium text-amber-300 tracking-wide block mt-0.5">
                 Wisdom for Excellence
@@ -372,7 +372,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   Step 1 · Verify your Email Account
                 </p>
                 <p className="text-xs text-slate-600 dark:text-emerald-100/80 leading-relaxed">
-                  Hikmora uses verified Google Sign-In to protect family data,
+                  Qalbi OS uses verified Google Sign-In to protect family data,
                   real-time sync, and Parent PIN security. You can also add your
                   phone number in the next step.
                 </p>

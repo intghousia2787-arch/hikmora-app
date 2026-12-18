@@ -317,7 +317,7 @@ export const LiveVoiceAssistantModal: React.FC<LiveVoiceAssistantModalProps> = (
               </p>
               <h2 className="font-display text-lg font-semibold">
                 {mode === 'parent'
-                  ? 'Hikmora Live Voice Hub'
+                  ? 'Qalbi OS Live Voice Hub'
                   : 'Assalamu Alaikum Live Voice Tutor'}
               </h2>
             </div>

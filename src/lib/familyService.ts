@@ -7,6 +7,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -15,11 +16,13 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { generatePairingCode, hashPin } from './crypto';
 import { getTodayDateKey } from './prayerUtils';
 import {
+  EMPTY_COMPANION_PROFILE,
   EMPTY_ENGAGEMENT_STATE,
   EMPTY_TOOLKIT_STATE,
   FAMILY_CODE_REGEX,
   type ApprovedVideo,
   type BarakahChallengeType,
+  type CompanionProfileDoc,
   type EngagementState,
   type ExamPlan,
   type FamilyDoc,
@@ -2499,3 +2502,83 @@ export async function markAllFirestoreContentAlertsReviewed(
     // Local storage update handles immediate offline UI feedback
   }
 }
+
+export function subscribeCompanionProfile(
+  familyCode: string,
+  onChange: (profile: CompanionProfileDoc | null) => void,
+): Unsubscribe {
+  const ref = doc(db, 'families', familyCode, 'companion', 'profile');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      const data = snap.data() as Partial<CompanionProfileDoc>;
+      const todayKey = getTodayDateKey();
+      const dhikrDateKey = typeof data.dhikrDateKey === 'string' && data.dhikrDateKey.length === 10
+        ? data.dhikrDateKey
+        : todayKey;
+      onChange({
+        parentUid: typeof data.parentUid === 'string' ? data.parentUid : '',
+        studentUid: typeof data.studentUid === 'string' ? data.studentUid : '',
+        name: clampString(typeof data.name === 'string' ? data.name : EMPTY_COMPANION_PROFILE.name, 28) || 'Haya',
+        barakahPoints: typeof data.barakahPoints === 'number' && Number.isFinite(data.barakahPoints)
+          ? Math.max(0, Math.min(1000000, Math.floor(data.barakahPoints)))
+          : 0,
+        dhikrDateKey,
+        dhikrToday: dhikrDateKey === todayKey && typeof data.dhikrToday === 'number' && Number.isFinite(data.dhikrToday)
+          ? Math.max(0, Math.min(10000, Math.floor(data.dhikrToday)))
+          : 0,
+        presetSalahFocus: typeof data.presetSalahFocus === 'boolean' ? data.presetSalahFocus : true,
+        presetJummahMode: typeof data.presetJummahMode === 'boolean' ? data.presetJummahMode : true,
+        presetTahajjudCalm: typeof data.presetTahajjudCalm === 'boolean' ? data.presetTahajjudCalm : false,
+        presetStudyLock: typeof data.presetStudyLock === 'boolean' ? data.presetStudyLock : false,
+        updatedAt: data.updatedAt,
+      });
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.GET, `families/${familyCode}/companion/profile`);
+    },
+  );
+}
+
+export async function saveCompanionProfile(
+  family: FamilyDoc,
+  input: {
+    name: string;
+    barakahPoints: number;
+    dhikrDateKey: string;
+    dhikrToday: number;
+    presetSalahFocus: boolean;
+    presetJummahMode: boolean;
+    presetTahajjudCalm: boolean;
+    presetStudyLock: boolean;
+  },
+): Promise<void> {
+  if (!family.familyCode || !family.parentUid) return;
+  const ref = doc(db, 'families', family.familyCode, 'companion', 'profile');
+  const safeName = clampString(input.name, 28) || 'Haya';
+  const safeDateKey = /^\d{4}-\d{2}-\d{2}$/.test(input.dhikrDateKey)
+    ? input.dhikrDateKey
+    : getTodayDateKey();
+  try {
+    await setDoc(ref, {
+      parentUid: family.parentUid,
+      studentUid: clampString(family.studentUid || '', 128),
+      name: safeName,
+      barakahPoints: Math.max(0, Math.min(1000000, Math.floor(input.barakahPoints))),
+      dhikrDateKey: safeDateKey,
+      dhikrToday: Math.max(0, Math.min(10000, Math.floor(input.dhikrToday))),
+      presetSalahFocus: Boolean(input.presetSalahFocus),
+      presetJummahMode: Boolean(input.presetJummahMode),
+      presetTahajjudCalm: Boolean(input.presetTahajjudCalm),
+      presetStudyLock: Boolean(input.presetStudyLock),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `families/${family.familyCode}/companion/profile`);
+  }
+}
+

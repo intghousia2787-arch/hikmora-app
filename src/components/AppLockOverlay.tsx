@@ -53,7 +53,7 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
             work!
           </h2>
           <p className="text-sm text-slate-600 dark:text-emerald-100/85 leading-relaxed">
-            Hikmora keeps your AI Study Tutor, phone calls, and Emergency SOS
+            Qalbi OS keeps your AI Study Tutor, phone calls, and Emergency SOS
             open while you finish{' '}
             <strong className="text-slate-900 dark:text-[#F8FAFC]">
               {family.homeworkSubject}: {family.homeworkTopic}

@@ -251,7 +251,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Storage Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
+            <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
               <p className="text-[11px] font-medium text-slate-500 dark:text-emerald-200/80">
                 Complete Surahs
               </p>
@@ -259,7 +259,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
                 {stats?.fullQuranReadyCount ?? 0} / 114
               </p>
             </div>
-            <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
+            <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
               <p className="text-[11px] font-medium text-slate-500 dark:text-emerald-200/80">
                 Hadith Narrations
               </p>
@@ -267,7 +267,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
                 {(stats?.hadithTotalNarrations ?? 0).toLocaleString()}
               </p>
             </div>
-            <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
+            <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
               <p className="text-[11px] font-medium text-slate-500 dark:text-emerald-200/80">
                 Duas &amp; Audio Packs
               </p>
@@ -275,7 +275,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
                 {stats?.extendedDuasCount ?? 20} · {stats?.cachedAudioSurahsCount ?? 0}
               </p>
             </div>
-            <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
+            <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25">
               <p className="text-[11px] font-medium text-slate-500 dark:text-emerald-200/80 flex items-center gap-1">
                 <HardDrive className="w-3 h-3" />
                 Storage Used
@@ -293,7 +293,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
           )}
 
           {/* 1. Complete Quran (All 114 Surahs) */}
-          <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
+          <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] flex items-center justify-center shrink-0">
@@ -354,7 +354,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
           </div>
 
           {/* 2. Surah Audio Offline Caching (Active Qari) */}
-          <div className="p-5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
+          <div className="p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-[#064E3B] text-[#D97706] dark:text-[#F59E0B] flex items-center justify-center shrink-0">
@@ -427,7 +427,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
                 return (
                   <div
                     key={cid}
-                    className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 flex items-center justify-between gap-3"
+                    className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
@@ -463,7 +463,7 @@ export const OfflineDownloadsModal: React.FC<OfflineDownloadsModalProps> = ({
           </div>
 
           {/* 4. Duas & Hisn al-Muslim Pack */}
-          <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-[rgba(6,95,70,0.14)] dark:border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-[#064E3B] text-[#065F46] dark:text-[#F59E0B] flex items-center justify-center shrink-0">
                 <Library className="w-5 h-5" />

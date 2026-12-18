@@ -477,7 +477,7 @@ export function triggerBrowserAlertNotification(
   const copy = ALERT_TRANSLATIONS[language] || ALERT_TRANSLATIONS.en;
   const typeTitle = copy.typeLabels[alert.alertType] || alert.alertType;
   try {
-    new Notification(`Hikmora Alert · ${typeTitle}`, {
+    new Notification(`Qalbi OS Alert · ${typeTitle}`, {
       body: `${alert.studentName}: ${alert.queryOrTitle} (${alert.source})`,
       tag: alert.id,
     });
@@ -494,7 +494,7 @@ export function buildWhatsAppAlertHref(
   const localizedType = copy.typeLabels[alert.alertType] || alert.alertType;
   const timeText = new Date(alert.timestamp).toLocaleString();
   const text = [
-    `*Hikmora Parent Alert*`,
+    `*Qalbi OS Parent Alert*`,
     `Student: ${alert.studentName}`,
     `Alert: ${localizedType}`,
     `Detail: ${alert.queryOrTitle}`,

@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
+import { CompanionAvatar } from './CompanionAvatar';
+import { useCompanion } from '../lib/companionContext';
+import { COMPANION_UI, formatTemplate } from '../lib/companionI18n';
 
 interface SalahPauseOverlayProps {
   prayerName: string;
@@ -17,6 +20,10 @@ export const SalahPauseOverlay: React.FC<SalahPauseOverlayProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(FIFTEEN_MINUTES_SEC);
   const [submitting, setSubmitting] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const { name: companionName, language: companionLang } = useCompanion();
+  const warmLine = formatTemplate(COMPANION_UI[companionLang].salahPauseWarm, {
+    name: companionName,
+  });
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -60,40 +67,11 @@ export const SalahPauseOverlay: React.FC<SalahPauseOverlayProps> = ({
       )}
 
       <div className="relative z-10 max-w-lg w-full text-center space-y-6 py-8">
-        {/* Custom Geometric Mosque Icon */}
-        <div className="w-20 h-20 rounded-3xl bg-white/10 border border-white/20 backdrop-blur-sm mx-auto flex items-center justify-center">
-          <svg
-            viewBox="0 0 64 64"
-            fill="none"
-            className="w-11 h-11 text-amber-300"
-            aria-hidden="true"
-          >
-            <path
-              d="M32 10C30.3 13 27.8 14.8 25 16.5C19 20.1 16 24.5 16 31V48H48V31C48 24.5 45 20.1 39 16.5C36.2 14.8 33.7 13 32 10Z"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M27 48V38C27 35.2 29.2 33 32 33C34.8 33 37 35.2 37 38V48"
-              stroke="currentColor"
-              strokeWidth="2.5"
-            />
-            <path
-              d="M11 48V24M11 24L13.5 19L16 24M53 48V24M53 24L50.5 19L48 24M8 48H56"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M32 5V10"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
+        <CompanionAvatar
+          mood="sleepy"
+          name={companionName}
+          className="w-24 h-24 rounded-3xl mx-auto border border-amber-300/40 shadow-lg"
+        />
 
         <div>
           <p className="text-sm font-medium text-amber-300 tracking-wide">
@@ -103,8 +81,7 @@ export const SalahPauseOverlay: React.FC<SalahPauseOverlayProps> = ({
             Time for {prayerName}, {studentName || 'Student'}
           </h1>
           <p className="text-sm sm:text-base text-emerald-100 mt-3 max-w-md mx-auto leading-relaxed">
-            Take a peaceful break from your screen to perform wudu and offer
-            your prayer. Your study progress is safely saved.
+            {warmLine}
           </p>
         </div>
 

@@ -93,6 +93,10 @@ import { SosEmergencyOverlay } from './SosEmergencyOverlay';
 import { TeachBackRecorder } from './TeachBackRecorder';
 import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 import { ThemeToggleButton } from '../lib/theme';
+import { CompanionProfileCard } from './CompanionProfileCard';
+import { FocusPresetsCard } from './FocusPresetsCard';
+import { useCompanion } from '../lib/companionContext';
+import { COMPANION_UI, GREETINGS, formatTemplate, getDaySlot } from '../lib/companionI18n';
 
 interface BatteryManagerLike extends EventTarget {
   level: number;
@@ -114,6 +118,8 @@ interface StudentDashboardProps {
   toolkit: ToolkitState;
   approvedVideos: ApprovedVideo[];
   examPlans: ExamPlan[];
+  initialView?: 'hub' | 'videos' | 'focus' | 'exams' | 'library';
+  embeddedInHub?: boolean;
   onVerifiedExit: () => void;
 }
 
@@ -137,10 +143,23 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   toolkit,
   approvedVideos,
   examPlans,
+  initialView = 'hub',
+  embeddedInHub = false,
   onVerifiedExit,
 }) => {
   const studentName = family.studentName || 'Student';
   const studentCity = family.studentCity || 'Hyderabad';
+  const {
+    language: companionLang,
+    presets: companionPresets,
+    setPreset: setCompanionPreset,
+    setActivePrayerPending,
+    awardBarakah,
+    openPrayerPause,
+    isVaultPauseUnlocked,
+  } = useCompanion();
+  const companionUi = COMPANION_UI[companionLang];
+  const studentGreeting = GREETINGS[companionLang][getDaySlot()];
   const isNewDay = family.todayDateKey !== getTodayDateKey();
   const studyMinutesToday = isNewDay ? 0 : family.studyMinutesToday;
   const prayersCompletedToday = isNewDay ? 0 : family.prayersCompletedToday;
@@ -153,7 +172,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const [activeView, setActiveView] = useState<
     'hub' | 'videos' | 'focus' | 'exams' | 'library'
-  >('hub');
+  >(initialView);
+  useEffect(() => {
+    setActiveView(initialView);
+  }, [initialView]);
   const [autoSalahPause, setAutoSalahPause] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('hikmora_auto_salah_pause');
@@ -298,8 +320,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     salahOverlayPrayer,
   ]);
 
+  useEffect(() => {
+    setAutoSalahPause(companionPresets.salahFocus);
+  }, [companionPresets.salahFocus]);
+
+  useEffect(() => {
+    const active = countdown?.activeWindowPrayer;
+    setActivePrayerPending(Boolean(active && !prayersLoggedNames.includes(active)));
+  }, [countdown?.activeWindowPrayer, prayersLoggedNames, setActivePrayerPending]);
+
   const handleToggleAutoSalahPause = (next: boolean) => {
     setAutoSalahPause(next);
+    setCompanionPreset('salahFocus', next);
     try {
       localStorage.setItem('hikmora_auto_salah_pause', String(next));
     } catch {
@@ -577,6 +609,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       // Automatically credit +2 active study minutes per completed tutor turn so Parent Hub updates live
       await addStudyMinutes(family, actorUid, 2, activeSubject);
+      awardBarakah(5);
 
       setDoubtText('');
       setImagePreview(null);
@@ -598,7 +631,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         setStudySeconds(0);
         setStudyTimerActive(false);
       }
-      setCheckinStatus(`Logged +${mins} min study session`);
+      const studyPts = mins >= 25 ? 20 : 10;
+      const warmMsg = formatTemplate(companionUi.toastStudy, { mins, pts: studyPts });
+      setCheckinStatus(warmMsg);
+      awardBarakah(studyPts, warmMsg);
       setTimeout(() => setCheckinStatus(''), 3500);
     } catch (err) {
       setTutorError(formatReadableError(err, 'Unable to log study minutes right now.'));
@@ -607,6 +643,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     }
   };
 
+  const handleFocusSessionComplete = React.useCallback(
+    (mins: number) => {
+      const pts = mins >= 25 ? 20 : 10;
+      awardBarakah(pts, formatTemplate(COMPANION_UI[companionLang].toastStudy, { mins, pts }));
+    },
+    [awardBarakah, companionLang],
+  );
+
+  const handleQuizPassed = React.useCallback(() => {
+    awardBarakah(30);
+  }, [awardBarakah]);
+
   const handleHavePrayed = async () => {
     const prayerLabel =
       salahOverlayPrayer || countdown?.nextPrayer || 'Dhuhr';
@@ -614,6 +662,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       await logPrayerCompleted(family, actorUid, prayerLabel);
       setDismissedAutoWindow(`${getTodayDateKey()}_${prayerLabel}`);
       setSalahOverlayPrayer(null);
+      awardBarakah(25, formatTemplate(companionUi.toastPrayer, { pts: 25 }));
     } catch (err) {
       setCheckinStatus(formatReadableError(err, 'Could not save prayer check-in.'));
       setTimeout(() => setCheckinStatus(''), 4000);
@@ -764,13 +813,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   return (
     <div className="min-h-screen pb-28">
       {/* Main Top Header Banner: Deep Emerald Green (#065F46) + Warm Gold (#D97706) accent border + 8% Qalam-and-Star watermark */}
-      <header className="sticky top-0 z-30 relative overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm">
+      <header
+        className={`${
+          embeddedInHub ? 'relative z-20' : 'sticky top-0 z-30 relative'
+        } overflow-hidden bg-[#065F46] dark:bg-[#042F2E] islamic-lattice-header text-white border-b-2 border-[#D97706] dark:border-[#F59E0B] shadow-sm`}
+      >
         <QalamStarWatermark className="hidden sm:block absolute right-4 top-1/2 -translate-y-1/2 w-40 h-24" />
-        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="shrink-0">
               <span className="font-display text-xl font-semibold text-white whitespace-nowrap block leading-none">
-                Hikmora
+                Qalbi OS
               </span>
               <span className="text-[10px] font-medium text-amber-300 tracking-wide whitespace-nowrap block mt-0.5">
                 Wisdom for Excellence
@@ -803,7 +856,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveView(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'videos' && !isVaultPauseUnlocked && !pinOverrideActive && activeView !== 'videos') {
+                    openPrayerPause('vault', () => setActiveView('videos'));
+                    return;
+                  }
+                  setActiveView(tab.id);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] cursor-pointer ${
                   activeView === tab.id
                     ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950 shadow-2xs'
@@ -830,18 +889,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
             <PWAInstallButton />
             <TutorialVideoHeaderLink />
             <ThemeToggleButton />
             <button
               type="button"
-              onClick={() =>
-                setSalahOverlayPrayer(countdown?.nextPrayer || 'Dhuhr')
-              }
+              onClick={() => openPrayerPause('manual')}
               className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] cursor-pointer"
             >
-              Demo Salah Pause
+              {companionUi.prayerPauseBtn}
             </button>
             <button
               type="button"
@@ -869,7 +926,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveView(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'videos' && !isVaultPauseUnlocked && !pinOverrideActive && activeView !== 'videos') {
+                    openPrayerPause('vault', () => setActiveView('videos'));
+                    return;
+                  }
+                  setActiveView(tab.id);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
                   activeView === tab.id
                     ? 'bg-white text-[#065F46] dark:bg-[#F59E0B] dark:text-slate-950'
@@ -888,7 +951,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 space-y-6">
         {tabDistractionBanner && (
           <div
             role="status"
@@ -914,6 +977,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             onCompleteDailyTarget={async (label) => {
               if (toolkit.dailyAdhkarCompleted) return;
               await creditWalletMinutes(family, actorUid, 'adhkar', 30, label);
+              awardBarakah(20);
             }}
           />
         ) : activeView === 'videos' ? (
@@ -924,7 +988,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             toolkit={toolkit}
             approvedVideos={approvedVideos}
             pinOverrideActive={pinOverrideActive}
+            studyLockOverride={companionPresets.studyLock}
             onRequestPinOverride={() => setShowModuleOverridePin(true)}
+            onOpenPrayerPause={() => openPrayerPause('vault')}
             onGoToDailyQuiz={() => setShowDailyPracticeQuiz(true)}
             onGoToLibrary={() => setActiveView('library')}
           />
@@ -934,7 +1000,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               family={family}
               actorUid={actorUid}
               defaultSubject={selectedSubject}
+              onSessionComplete={handleFocusSessionComplete}
             />
+            <FocusPresetsCard />
             <BrainTrainingGames
               family={family}
               actorUid={actorUid}
@@ -953,6 +1021,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           />
         ) : (
         <>
+        <p className="text-sm sm:text-base font-medium text-[#065F46] dark:text-amber-200 px-1">
+          {studentGreeting}
+        </p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <CompanionProfileCard className="lg:col-span-6" />
+          <FocusPresetsCard className="lg:col-span-6" />
+        </div>
         {/* Screen-Time Reward Bank Wallet ("Worship & Study First") */}
         <ScreenTimeWalletCard
           mode="student"
@@ -962,7 +1037,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           pinOverrideActive={pinOverrideActive}
           onOpenDailyQuiz={() => setShowDailyPracticeQuiz(true)}
           onOpenLibrary={() => setActiveView('library')}
-          onOpenVideoVault={() => setActiveView('videos')}
+          onOpenVideoVault={() => {
+            if (!isVaultPauseUnlocked && !pinOverrideActive) {
+              openPrayerPause('vault', () => setActiveView('videos'));
+              return;
+            }
+            setActiveView('videos');
+          }}
           onOpenGames={() => setActiveView('focus')}
           onRequestPinOverride={() => setShowModuleOverridePin(true)}
         />
@@ -1017,7 +1098,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   {isHomeworkLocked ? (
                     <span className="inline-flex items-center gap-1.5 text-amber-900 dark:text-[#F59E0B]">
                       <Lock className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B]" />
-                      LOCKED — HOMEWORK PENDING · Today’s Parent-Assigned Task
+                      {companionUi.homeworkWarmTitle}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-[#065F46] dark:text-emerald-300">
@@ -1179,7 +1260,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             </div>
 
             {/* Subject Filter Bar */}
-            <div className="px-6 py-3 bg-[#FAF9F6] dark:bg-[#042F2E] border-b border-stone-100 dark:border-[#F59E0B]/15 flex items-center justify-between gap-3 overflow-x-auto">
+            <div className="px-4 sm:px-6 py-3 bg-[#FAF8F5] dark:bg-[#042F2E] border-b border-stone-100 dark:border-[#F59E0B]/15 flex items-center justify-between gap-3 overflow-x-auto">
               <div className="flex items-center gap-1.5">
                 {SUBJECTS.map((subj) => (
                   <button
@@ -1247,7 +1328,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           ? `${studentName} · ${msg.subject}${
                               msg.hasImage ? ' · Photo Attached' : ''
                             }`
-                          : 'Hikmora AI Study Tutor'}
+                          : 'Qalbi OS AI Study Tutor'}
                       </p>
                       <div className="prose prose-sm max-w-none prose-p:my-1.5 prose-strong:text-inherit dark:prose-invert">
                         <ReactMarkdown>{msg.text}</ReactMarkdown>
@@ -1703,6 +1784,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             setShowQuizModal(false);
             setShowManualUnlockPin(true);
           }}
+          onPassed={handleQuizPassed}
         />
       )}
 
@@ -1753,6 +1835,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           family={family}
           actorUid={actorUid}
           onClose={() => setShowDailyPracticeQuiz(false)}
+          onPassed={handleQuizPassed}
         />
       )}
 

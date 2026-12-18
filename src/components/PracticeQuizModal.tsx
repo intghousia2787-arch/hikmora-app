@@ -18,6 +18,7 @@ interface PracticeQuizModalProps {
   examPlan?: ExamPlan;
   initialQuestions?: QuizQuestion[];
   onClose: () => void;
+  onPassed?: (scorePercent: number) => void;
 }
 
 export const PracticeQuizModal: React.FC<PracticeQuizModalProps> = ({
@@ -27,6 +28,7 @@ export const PracticeQuizModal: React.FC<PracticeQuizModalProps> = ({
   examPlan,
   initialQuestions,
   onClose,
+  onPassed,
 }) => {
   const [questions, setQuestions] = useState<QuizQuestion[]>(initialQuestions || []);
   const [loading, setLoading] = useState(!initialQuestions?.length);
@@ -107,6 +109,7 @@ export const PracticeQuizModal: React.FC<PracticeQuizModalProps> = ({
           30
         );
         setRewardCredited(credited);
+        if (pct >= passThreshold) onPassed?.(pct);
       } else if (pct >= passThreshold) {
         await creditWalletMinutes(
           family,
@@ -116,6 +119,7 @@ export const PracticeQuizModal: React.FC<PracticeQuizModalProps> = ({
           `Passed 10-Min ${subject} Practice Quiz (${pct}%)`
         );
         setRewardCredited(true);
+        onPassed?.(pct);
       }
     } catch (err) {
       setError(formatReadableError(err, 'Could not save quiz reward.'));
@@ -208,7 +212,7 @@ export const PracticeQuizModal: React.FC<PracticeQuizModalProps> = ({
                 return (
                   <div
                     key={q.id}
-                    className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#064E3B] border border-stone-200 dark:border-[#F59E0B]/20 space-y-3"
+                    className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#064E3B] border border-stone-200 dark:border-[#F59E0B]/20 space-y-3"
                   >
                     <p className="text-xs font-semibold text-[#D97706] dark:text-[#F59E0B]">
                       Q{qIdx + 1} · {q.concept}

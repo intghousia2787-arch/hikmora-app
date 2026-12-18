@@ -189,7 +189,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
 
     if (language === 'te') {
       return [
-        `*హిక్మోరా వారపు ఆదివారం నివేదిక*`,
+        `*కల్బీ ఓఎస్ వారపు ఆదివారం నివేదిక*`,
         `విద్యార్థి: ${student} (${family.studentClass || 'Classes 6–12'})`,
         ``,
         `• *నేర్చుకున్న అంశాలు:* ${masteredText}`,
@@ -198,12 +198,12 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
         `• *ఫోకస్ చదువు:* ${weeklyStats.focusHoursWeek} గంటలు (${weeklyStats.totalMinutesWeek} నిమిషాలు)`,
         `• *డిస్ట్రాక్షన్ & కంటెంట్ అలర్ట్‌లు:* ${weeklyStats.distractionAlertsCount} ట్యాబ్ · ${weeklyStats.contentAlertsCount} కంటెంట్ గార్డ్${guardHighlightText}`,
         ``,
-        `Hikmora ద్వారా పంపబడింది`,
+        `Qalbi OS ద్వారా పంపబడింది`,
       ].join('\n');
     }
     if (language === 'ur') {
       return [
-        `*حکمورہ ہفتہ وار سنڈے رپورٹ کارڈ*`,
+        `*قلبی او ایس ہفتہ وار سنڈے رپورٹ کارڈ*`,
         `طالب علم: ${student} (${family.studentClass || 'Classes 6–12'})`,
         ``,
         `• *مکمل کردہ موضوعات:* ${masteredText}`,
@@ -212,12 +212,12 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
         `• *فوکس اسٹڈی:* ${weeklyStats.focusHoursWeek} گھنٹے (${weeklyStats.totalMinutesWeek} منٹ)`,
         `• *توجہ اور مواد کے الرٹس:* ${weeklyStats.distractionAlertsCount} ٹیب · ${weeklyStats.contentAlertsCount} مواد گارڈ${guardHighlightText}`,
         ``,
-        `Hikmora — Wisdom for Excellence`,
+        `Qalbi OS — Wisdom for Excellence`,
       ].join('\n');
     }
     if (language === 'hi') {
       return [
-        `*हिकमोरा साप्ताहिक संडे रिपोर्ट कार्ड*`,
+        `*क़ल्बी ओएस साप्ताहिक संडे रिपोर्ट कार्ड*`,
         `छात्र: ${student} (${family.studentClass || 'Classes 6–12'})`,
         ``,
         `• *मज़बूत विषय:* ${masteredText}`,
@@ -226,12 +226,12 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
         `• *फोकस पढ़ाई:* ${weeklyStats.focusHoursWeek} घंटे (${weeklyStats.totalMinutesWeek} मिनट)`,
         `• *ध्यान व सामग्री अलर्ट:* ${weeklyStats.distractionAlertsCount} टैब · ${weeklyStats.contentAlertsCount} सामग्री गार्ड${guardHighlightText}`,
         ``,
-        `Hikmora — Wisdom for Excellence`,
+        `Qalbi OS — Wisdom for Excellence`,
       ].join('\n');
     }
 
     return [
-      `*Hikmora Weekly Sunday Report Card*`,
+      `*Qalbi OS Weekly Sunday Report Card*`,
       `Student: ${student} (${family.studentClass || 'Classes 6–12'})`,
       ``,
       `• *Topics Mastered:* ${masteredText}`,
@@ -240,7 +240,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
       `• *Focus Timer Study:* ${weeklyStats.focusHoursWeek} hrs (${weeklyStats.totalMinutesWeek} min)`,
       `• *Distraction & Content Guard Alerts:* ${weeklyStats.distractionAlertsCount} tab switches · ${weeklyStats.contentAlertsCount} content alerts${guardHighlightText}`,
       ``,
-      `Sent with Hikmora — Wisdom for Excellence`,
+      `Sent with Qalbi OS — Wisdom for Excellence`,
     ].join('\n');
   }, [family.studentClass, family.studentName, language, weeklyStats]);
 
@@ -401,7 +401,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 min-h-[44px]">
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/30 min-h-[44px]">
             <Headphones className="w-4 h-4 text-[#065F46] dark:text-[#F59E0B] shrink-0" />
             <select
               aria-label="Select Sunday report voice"
@@ -483,7 +483,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
 
       {/* 5-Metric Sunday Summary Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
+        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
           <p className="text-[11px] font-semibold text-[#065F46] dark:text-[#F59E0B]">
             Topics Mastered
           </p>
@@ -494,7 +494,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
+        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
           <p className="text-[11px] font-semibold text-[#D97706] dark:text-[#F59E0B]">
             Needs Revision
           </p>
@@ -505,7 +505,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
+        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80">
             Salah &amp; Barakah Streak
           </p>
@@ -517,7 +517,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
+        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80">
             Focus Timer Hours
           </p>
@@ -529,7 +529,7 @@ export const SundayReportCard: React.FC<SundayReportCardProps> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF9F6] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
+        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#042F2E] border border-stone-200 dark:border-[#F59E0B]/20">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80">
             Safety &amp; Focus Alerts
           </p>

@@ -150,7 +150,7 @@ export const ScreenTimeWalletCard: React.FC<ScreenTimeWalletCardProps> = ({
           className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
             toolkit.dailyQuizCompleted
               ? 'bg-emerald-50/60 dark:bg-[#042F2E] border-emerald-200 dark:border-[#F59E0B]/40'
-              : 'bg-[#FAF9F6] dark:bg-[#042F2E]/70 border-stone-200 dark:border-[#F59E0B]/20'
+              : 'bg-[#FAF8F5] dark:bg-[#042F2E]/70 border-stone-200 dark:border-[#F59E0B]/20'
           }`}
         >
           <div className="space-y-1 min-w-0">
@@ -185,7 +185,7 @@ export const ScreenTimeWalletCard: React.FC<ScreenTimeWalletCardProps> = ({
           className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
             toolkit.dailyAdhkarCompleted
               ? 'bg-emerald-50/60 dark:bg-[#042F2E] border-emerald-200 dark:border-[#F59E0B]/40'
-              : 'bg-[#FAF9F6] dark:bg-[#042F2E]/70 border-stone-200 dark:border-[#F59E0B]/20'
+              : 'bg-[#FAF8F5] dark:bg-[#042F2E]/70 border-stone-200 dark:border-[#F59E0B]/20'
           }`}
         >
           <div className="space-y-1 min-w-0">

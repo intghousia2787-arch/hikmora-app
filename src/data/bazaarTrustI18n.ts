@@ -175,7 +175,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   en: {
     dir: 'ltr',
     brand: 'BazaarTrust',
-    backToHikmora: 'Hikmora',
+    backToHikmora: 'Qalbi OS',
     heroEyebrow: 'Chittoor Local Community Directory',
     heroTitle: 'Trusted neighborhood shops and services, one tap away.',
     heroSubtitle:
@@ -379,7 +379,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   te: {
     dir: 'ltr',
     brand: 'BazaarTrust',
-    backToHikmora: 'Hikmora',
+    backToHikmora: 'Qalbi OS',
     heroEyebrow: 'చిత్తూరు స్థానిక సమాజ డైరెక్టరీ',
     heroTitle: 'నమ్మకమైన స్థానిక దుకాణాలు మరియు సేవలు, ఒక్క ట్యాప్‌లో.',
     heroSubtitle:
@@ -580,7 +580,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   ur: {
     dir: 'rtl',
     brand: 'BazaarTrust',
-    backToHikmora: 'Hikmora',
+    backToHikmora: 'Qalbi OS',
     heroEyebrow: 'چتور مقامی کمیونٹی ڈائریکٹری',
     heroTitle: 'قابلِ اعتماد محلے کی دکانیں اور خدمات، بس ایک ٹیپ پر۔',
     heroSubtitle:
@@ -781,7 +781,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   hi: {
     dir: 'ltr',
     brand: 'BazaarTrust',
-    backToHikmora: 'Hikmora',
+    backToHikmora: 'Qalbi OS',
     heroEyebrow: 'चित्तूर स्थानीय कम्युनिटी डायरेक्टरी',
     heroTitle: 'भरोसेमंद मोहल्ले की दुकानें और सेवाएँ, बस एक टैप पर।',
     heroSubtitle:

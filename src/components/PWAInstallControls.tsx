@@ -11,7 +11,7 @@ import {
 import { useOnlineStatus, usePWAInstall } from '../lib/usePWAInstall';
 
 export const PWAInstallButton: React.FC<{
-  variant?: 'header' | 'hero';
+  variant?: 'header' | 'hero' | 'surface';
 }> = ({ variant = 'header' }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
@@ -32,7 +32,7 @@ export const PWAInstallButton: React.FC<{
         }
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>Install App</span>
+        <span>Install Qalbi OS</span>
       </button>
     );
   }
@@ -46,11 +46,17 @@ export const PWAInstallButton: React.FC<{
           className={
             variant === 'hero'
               ? 'inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white dark:bg-[#064E3B] border border-[rgba(6,95,70,0.2)] dark:border-[#F59E0B]/30 text-[#065F46] dark:text-[#F8FAFC] text-sm font-semibold hover:bg-emerald-50 transition-all shadow-sm min-h-[52px] cursor-pointer whitespace-nowrap'
-              : 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] cursor-pointer'
+              : variant === 'surface'
+                ? 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-[#064E3B] border border-stone-300 dark:border-emerald-700 text-[#065F46] dark:text-emerald-100 text-xs font-semibold hover:border-[#065F46] transition-colors whitespace-nowrap min-h-[40px] cursor-pointer'
+                : 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] cursor-pointer'
           }
         >
-          <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span>Install on iOS</span>
+          <Smartphone
+            className={`w-3.5 h-3.5 shrink-0 ${
+              variant === 'surface' ? 'text-[#D97706] dark:text-amber-300' : 'text-amber-300'
+            }`}
+          />
+          <span>Install Qalbi OS</span>
         </button>
 
         {showIOSGuide && (
@@ -60,12 +66,12 @@ export const PWAInstallButton: React.FC<{
                 <div className="flex items-center gap-2.5">
                   <img
                     src="/pwa-192x192.png"
-                    alt="Hikmora icon"
+                    alt="Qalbi OS icon"
                     className="w-11 h-11 rounded-2xl border border-amber-400/40"
                   />
                   <div>
                     <h3 className="font-display text-lg font-semibold">
-                      Install Hikmora on iOS
+                      Install Qalbi OS on iOS
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-emerald-200">
                       Full-screen app experience
@@ -97,7 +103,7 @@ export const PWAInstallButton: React.FC<{
                   </strong>
                   .
                 </li>
-                <li>Tap Add to launch Hikmora offline-ready from your home screen.</li>
+                <li>Tap Add to launch Qalbi OS offline-ready from your home screen.</li>
               </ol>
 
               <button
@@ -142,15 +148,15 @@ export const StoreReadinessButton: React.FC<{
   const checklist = [
     {
       label: 'Web App Manifest & Standalone Display',
-      detail: 'Configured with Hikmora branding, #065F46 theme, and portrait standalone mode',
+      detail: 'Configured at /manifest.json as Qalbi OS with #065F46 theme, #FAF8F5 splash, and standalone mode',
     },
     {
       label: 'Store & Adaptive Icons (192px, 512px, Maskable & 180px iOS)',
-      detail: 'Seamless full-bleed emerald & gold Qalam emblem assets generated in /public',
+      detail: 'Full-bleed PNG icon assets hosted in /public with separate any and maskable entries',
     },
     {
       label: 'Offline Service Worker + IndexedDB Quran/Hadith/Duas Cache',
-      detail: 'Auto-updating Workbox SW paired with full IndexedDB offline library',
+      detail: 'Lightweight /sw.js app-shell caching that safely passes Firebase & API traffic through',
     },
     {
       label: 'Play Store TWA Asset Links & Public Privacy Policy',
@@ -180,7 +186,7 @@ export const StoreReadinessButton: React.FC<{
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
-                  alt="Hikmora App Icon"
+                  alt="Qalbi OS App Icon"
                   className="w-12 h-12 rounded-2xl border border-amber-400/40 shrink-0"
                 />
                 <div>
@@ -228,7 +234,7 @@ export const StoreReadinessButton: React.FC<{
                 <br />
                 2. For <strong>Google Play Store</strong>, package your live URL using{' '}
                 <strong>PWABuilder</strong> or <strong>Bubblewrap TWA</strong> (package ID{' '}
-                <code className="font-mono">com.hikmora.app</code>) and paste your Play App Signing
+                <code className="font-mono">com.qalbios.app</code>) and paste your Play App Signing
                 SHA-256 fingerprint into <code className="font-mono">/.well-known/assetlinks.json</code>.
                 <br />
                 3. For <strong>Apple App Store</strong>, wrap the built <code className="font-mono">dist/</code> bundle

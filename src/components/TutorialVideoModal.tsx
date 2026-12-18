@@ -8,7 +8,7 @@ import React, {
 import { ArrowRight, PlayCircle, Sparkles, Subtitles, X } from 'lucide-react';
 
 // Paste your own YouTube embed URL (e.g. 'https://www.youtube-nocookie.com/embed/VIDEO_ID?rel=0')
-// or leave '/tutorial.mp4' to play the built-in 2-minute Hikmora walkthrough video.
+// or leave '/tutorial.mp4' to play the built-in 2-minute Qalbi OS walkthrough video.
 export const TUTORIAL_VIDEO_URL = '/tutorial.mp4';
 
 const TUTORIAL_VIDEO_SEEN_KEY = 'hikmora_tutorial_video_seen_v1';
@@ -97,7 +97,7 @@ export const TutorialVideoHeaderLink: React.FC<{
     <button
       type="button"
       onClick={openVideo}
-      aria-label="Watch Hikmora Tutorial Video"
+      aria-label="Watch Qalbi OS Tutorial Video"
       title="Tutorial Video"
       className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap min-h-[40px] cursor-pointer ${className}`}
     >
@@ -131,7 +131,7 @@ const TutorialVideoModal: React.FC<{
       aria-labelledby="hikmora-tutorial-video-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-xs"
     >
-      <div className="w-full max-w-4xl bg-[#FAF9F6] dark:bg-[#042F2E] border-2 border-[#065F46] dark:border-[#F59E0B] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-4xl bg-[#FAF8F5] dark:bg-[#042F2E] border-2 border-[#065F46] dark:border-[#F59E0B] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Crisp Emerald Header */}
         <div className="bg-[#065F46] dark:bg-[#064E3B] text-white px-5 py-4 border-b border-[#D97706]/60 dark:border-[#F59E0B]/40 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -143,7 +143,7 @@ const TutorialVideoModal: React.FC<{
                 id="hikmora-tutorial-video-title"
                 className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate"
               >
-                How Hikmora Works (2 Min Walkthrough)
+                How Qalbi OS Works (2 Min Walkthrough)
               </h2>
               <p className="text-xs text-emerald-100 truncate">
                 Wisdom for Excellence · Student Academics, Maktabat al-Hikmah &amp; Parent Shield
@@ -168,7 +168,7 @@ const TutorialVideoModal: React.FC<{
             {useIframe ? (
               <iframe
                 src={TUTORIAL_VIDEO_URL}
-                title="How Hikmora Works — 2 Minute Walkthrough"
+                title="How Qalbi OS Works — 2 Minute Walkthrough"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -202,7 +202,7 @@ const TutorialVideoModal: React.FC<{
               <button
                 type="button"
                 onClick={onSkipForever}
-                className="px-4 py-2.5 rounded-xl border border-[rgba(6,95,70,0.2)] dark:border-[#F59E0B]/30 bg-[#FAF9F6] dark:bg-[#042F2E] text-xs sm:text-sm font-medium text-slate-700 dark:text-emerald-100 hover:bg-stone-100 dark:hover:bg-[#064E3B] min-h-[42px] cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-xl border border-[rgba(6,95,70,0.2)] dark:border-[#F59E0B]/30 bg-[#FAF8F5] dark:bg-[#042F2E] text-xs sm:text-sm font-medium text-slate-700 dark:text-emerald-100 hover:bg-stone-100 dark:hover:bg-[#064E3B] min-h-[42px] cursor-pointer transition-colors"
               >
                 Don&apos;t show again
               </button>

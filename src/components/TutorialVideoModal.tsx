@@ -46,22 +46,7 @@ export const TutorialVideoProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const isDirectBazaar =
-        params.get('view')?.toLowerCase() === 'bazaartrust' ||
-        window.location.hash.toLowerCase() === '#bazaartrust';
-      if (isDirectBazaar) return;
-      const seen = localStorage.getItem(TUTORIAL_VIDEO_SEEN_KEY);
-      if (!seen) {
-        const timer = window.setTimeout(() => setIsOpen(true), 350);
-        return () => window.clearTimeout(timer);
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-  }, []);
+  // Tutorial video opens strictly on user tap via openVideo() so the 3-Part Selector entry screen stays clear on first load.
 
   const openVideo = useCallback(() => {
     setIsOpen(true);
@@ -194,7 +179,7 @@ const TutorialVideoModal: React.FC<{
                 Quick Start &amp; Multilingual Guide (English · Telugu · Urdu · Hindi)
               </p>
               <p className="text-slate-600 dark:text-emerald-100/90 leading-relaxed">
-                Choose <strong>I am a Student</strong> or <strong>I am a Parent</strong> on the home screen to pair your family with a 4-digit Parent PIN, and open the <strong>Maktabat al-Hikmah</strong> tab anytime for offline Quran, Hadith, and Duas.
+                Tap <strong>Explore Qalbi OS</strong> to jump into <strong>Safety</strong> (alerts, Video Vault &amp; Prayer Pause), <strong>Local Directory</strong> (Chittoor Khidmat Hub), or <strong>Library</strong> (Maktabat al-Hikmah &amp; AI Tutor) anytime.
               </p>
             </div>
 

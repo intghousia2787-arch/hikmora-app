@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { CompanionAvatar } from './CompanionAvatar';
 import { useCompanion } from '../lib/companionContext';
 import { COMPANION_UI, formatTemplate } from '../lib/companionI18n';
+import salahSerenityImg from '../assets/images/ilmsafe_salah_serenity_1795097812990.jpg';
 
 interface SalahPauseOverlayProps {
   prayerName: string;
@@ -55,7 +56,7 @@ export const SalahPauseOverlay: React.FC<SalahPauseOverlayProps> = ({
       {!imgError && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <img
-            src="/src/assets/images/ilmsafe_salah_serenity_1795097812990.jpg"
+            src={salahSerenityImg}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"

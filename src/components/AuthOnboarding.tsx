@@ -34,6 +34,8 @@ import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 
 interface AuthOnboardingProps {
   selectedRole: UserRole;
+  onChangeRole?: (role: UserRole) => void;
+  targetSpaceLabel?: string;
   authUser: User | null;
   profile: UserProfile | null;
   family: FamilyDoc | null;
@@ -43,6 +45,8 @@ interface AuthOnboardingProps {
 
 export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   selectedRole,
+  onChangeRole,
+  targetSpaceLabel,
   authUser,
   profile,
   family,
@@ -320,7 +324,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             className="inline-flex items-center gap-2 text-sm font-medium text-emerald-100 hover:text-white min-h-[40px] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Roles
+            Back to Spaces
           </button>
           <div className="flex items-center gap-3">
             <div className="text-right">
@@ -339,6 +343,42 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
       <main className="flex-1 w-full max-w-xl mx-auto px-6 py-6 flex flex-col justify-center">
         <div className="bg-white dark:bg-[#064E3B] rounded-3xl border border-[rgba(6,95,70,0.14)] dark:border-[#F59E0B]/30 p-7 sm:p-9 shadow-sm">
+          {onChangeRole && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-stone-100 dark:border-emerald-800/70">
+              <span className="text-xs font-medium text-stone-600 dark:text-emerald-100/80">
+                {targetSpaceLabel ? `Opening ${targetSpaceLabel} as` : 'Continue as'}
+              </span>
+              <div
+                role="group"
+                aria-label="Account mode"
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#042F2E] border border-stone-200/80 dark:border-emerald-700/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => onChangeRole('student')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    selectedRole === 'student'
+                      ? 'bg-[#065F46] text-white shadow-2xs dark:bg-[#F59E0B] dark:text-slate-950'
+                      : 'text-stone-600 dark:text-emerald-100 hover:text-stone-900 dark:hover:text-white'
+                  }`}
+                >
+                  Student
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeRole('parent')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    selectedRole === 'parent'
+                      ? 'bg-[#065F46] text-white shadow-2xs dark:bg-[#F59E0B] dark:text-slate-950'
+                      : 'text-stone-600 dark:text-emerald-100 hover:text-stone-900 dark:hover:text-white'
+                  }`}
+                >
+                  Parent
+                </button>
+              </div>
+            </div>
+          )}
+
           <p className="text-xs font-medium text-[#D97706] dark:text-[#F59E0B] mb-1">
             {selectedRole === 'parent'
               ? 'Parent Account & Security PIN'

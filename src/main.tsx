@@ -4,9 +4,23 @@ import './index.css';
 
 // Register lightweight Qalbi OS Service Worker (/sw.js) without interfering with Firebase or dev modules
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let refreshingForSwUpdate = false;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || refreshingForSwUpdate) return;
+    refreshingForSwUpdate = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
     void navigator.serviceWorker
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((registration) => {
+        void registration.update().catch(() => {
+          // Ignore transient network errors while checking for updates
+        });
+      })
       .catch(() => {
         // Ignore if Service Workers are restricted in embedded preview contexts
       });

@@ -36,7 +36,6 @@ import { AuthOnboarding } from './components/AuthOnboarding';
 import { BazaarTrustView } from './components/BazaarTrustView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ParentDashboard } from './components/ParentDashboard';
-import { SplashAndRoleScreen } from './components/SplashAndRoleScreen';
 import { StudentDashboard } from './components/StudentDashboard';
 import { OfflineIndicator } from './components/PWAInstallControls';
 import { TutorialVideoProvider } from './components/TutorialVideoModal';
@@ -54,15 +53,19 @@ import { CompanionProvider, useCompanion } from './lib/companionContext';
 import { ThemeProvider } from './lib/theme';
 
 function EmbeddedDirectoryHub() {
-  const { language } = useCompanion();
+  const { language, setLanguage } = useCompanion();
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24">
-      <BazaarTrustView embedded initialLanguage={language} />
+      <BazaarTrustView
+        embedded
+        initialLanguage={language}
+        onLanguageChange={setLanguage}
+      />
     </main>
   );
 }
 
-type AppScreen = 'splash' | 'role' | 'auth' | 'student' | 'parent' | 'bazaar';
+type AppScreen = 'hub' | 'auth' | 'student' | 'parent' | 'bazaar';
 
 function isBazaarUrlRequested(): boolean {
   try {
@@ -91,11 +94,13 @@ function HikmoraApp() {
   const [contentAlerts, setContentAlerts] = useState<ParentContentAlert[]>([]);
 
   const [screen, setScreen] = useState<AppScreen>(() =>
-    isBazaarUrlRequested() ? 'bazaar' : 'splash'
+    isBazaarUrlRequested() ? 'bazaar' : 'hub'
   );
-  const [activeHub, setActiveHub] = useState<ActiveHub>('hub');
+  const [activeHub, setActiveHub] = useState<ActiveHub>(() =>
+    isBazaarUrlRequested() ? 'directory' : 'hub'
+  );
+  const [pendingHub, setPendingHub] = useState<HubKey | null>(null);
   const [lastHub, setLastHub] = useState<HubKey | null>(() => readLastHub());
-  const [returnScreen, setReturnScreen] = useState<'splash' | 'role'>('splash');
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
@@ -127,7 +132,6 @@ function HikmoraApp() {
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
-      setActiveHub('hub');
       if (!user) {
         setProfile(null);
         setFamily(null);
@@ -252,52 +256,25 @@ function HikmoraApp() {
     };
   }, [authReady, authUser, family?.familyCode, family?.parentUid]);
 
-  const handleSelectRole = (role: UserRole) => {
-    setSelectedRole(role);
-    setScreen('auth');
+  const getSignedInRole = (): UserRole => {
+    if (profile?.role === 'parent') return 'parent';
+    if (profile?.role === 'student') return 'student';
+    if (authUser && family && family.parentUid === authUser.uid) return 'parent';
+    return 'student';
   };
 
-  const handleSelectHub = (hub: HubKey) => {
-    saveLastHub(hub);
-    setLastHub(hub);
-    setActiveHub(hub);
-  };
-
-  const handleOnboardingComplete = (role: UserRole) => {
-    setSelectedRole(role);
-    setActiveHub('hub');
-    setScreen(role === 'parent' ? 'parent' : 'student');
-  };
-
-  const handleVerifiedStudentExit = async () => {
-    if (authUser && family && family.parentUid === authUser.uid) {
-      await updateUserRoleMode(authUser.uid, 'parent').catch(() => {});
-      setActiveHub('hub');
-      setScreen('parent');
-    } else {
-      await auth.signOut();
-      setActiveHub('hub');
-      setScreen('role');
+  const clearBazaarUrlParam = () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      if (url.hash.toLowerCase() === '#bazaartrust') url.hash = '';
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore history failure
     }
   };
 
-  const handleSwitchToStudentFromParent = async () => {
-    if (authUser) {
-      await updateUserRoleMode(authUser.uid, 'student').catch(() => {});
-    }
-    setActiveHub('hub');
-    setScreen('student');
-  };
-
-  const handleSignOut = async () => {
-    await auth.signOut();
-    setActiveHub('hub');
-    setScreen('role');
-  };
-
-  const handleOpenBazaarTrust = () => {
-    setReturnScreen(screen === 'role' ? 'role' : 'splash');
-    setScreen('bazaar');
+  const setBazaarUrlParam = () => {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('view', 'bazaartrust');
@@ -307,16 +284,86 @@ function HikmoraApp() {
     }
   };
 
-  const handleCloseBazaarTrust = () => {
-    setScreen(returnScreen);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('view');
-      if (url.hash.toLowerCase() === '#bazaartrust') url.hash = '';
-      window.history.replaceState(null, '', url.toString());
-    } catch {
-      // Ignore history failure
+  const handleSelectHub = (hub: HubKey) => {
+    saveLastHub(hub);
+    setLastHub(hub);
+
+    if (hub === 'directory') {
+      setPendingHub(null);
+      setActiveHub('directory');
+      if (authUser && family) {
+        clearBazaarUrlParam();
+        setScreen(getSignedInRole());
+      } else {
+        setBazaarUrlParam();
+        setScreen('bazaar');
+      }
+      return;
     }
+
+    clearBazaarUrlParam();
+
+    if (authUser && family) {
+      const targetRole = getSignedInRole();
+      setPendingHub(null);
+      setSelectedRole(targetRole);
+      setActiveHub(hub);
+      setScreen(targetRole);
+      return;
+    }
+
+    setPendingHub(hub);
+    setActiveHub('hub');
+    setScreen('auth');
+  };
+
+  const handleReturnToHub = () => {
+    clearBazaarUrlParam();
+    setPendingHub(null);
+    setActiveHub('hub');
+    setScreen('hub');
+  };
+
+  const handleOnboardingComplete = (role: UserRole) => {
+    clearBazaarUrlParam();
+    setSelectedRole(role);
+    if (pendingHub) {
+      setActiveHub(pendingHub);
+      setPendingHub(null);
+      setScreen(role === 'parent' ? 'parent' : 'student');
+    } else {
+      setActiveHub('hub');
+      setScreen('hub');
+    }
+  };
+
+  const handleVerifiedStudentExit = async () => {
+    clearBazaarUrlParam();
+    if (authUser && family && family.parentUid === authUser.uid) {
+      await updateUserRoleMode(authUser.uid, 'parent').catch(() => {});
+      setActiveHub('hub');
+      setScreen('hub');
+    } else {
+      await auth.signOut();
+      setActiveHub('hub');
+      setScreen('hub');
+    }
+  };
+
+  const handleSwitchToStudentFromParent = async () => {
+    if (authUser) {
+      await updateUserRoleMode(authUser.uid, 'student').catch(() => {});
+    }
+    setActiveHub('safety');
+    setScreen('student');
+  };
+
+  const handleSignOut = async () => {
+    clearBazaarUrlParam();
+    await auth.signOut();
+    setPendingHub(null);
+    setActiveHub('hub');
+    setScreen('hub');
   };
 
   const normalizedToolkit = family ? normalizeToolkitForToday(rawToolkit, family) : null;
@@ -347,7 +394,34 @@ function HikmoraApp() {
       )}
 
       {screen === 'bazaar' ? (
-        <BazaarTrustView onBack={handleCloseBazaarTrust} />
+        <>
+          <SwitchHubBar
+            activeHub="directory"
+            role={authUser && family ? getSignedInRole() : null}
+            onSwitchHub={handleReturnToHub}
+            onSelectHub={handleSelectHub}
+          />
+          <EmbeddedDirectoryHub />
+        </>
+      ) : screen === 'hub' ? (
+        <HubSelector
+          role={authUser && family ? getSignedInRole() : null}
+          userName={
+            authUser && family
+              ? getSignedInRole() === 'parent'
+                ? family.parentName
+                : family.studentName
+              : undefined
+          }
+          isSignedIn={Boolean(authUser && family)}
+          lastHub={lastHub}
+          onSelectHub={handleSelectHub}
+          onSignIn={() => {
+            setPendingHub(null);
+            setScreen('auth');
+          }}
+          onSignOut={() => void handleSignOut()}
+        />
       ) : !authReady ? (
         <div className="min-h-screen flex items-center justify-center p-6">
           <div className="text-center space-y-2">
@@ -359,25 +433,32 @@ function HikmoraApp() {
             </p>
           </div>
         </div>
-      ) : screen === 'splash' || screen === 'role' ? (
-        <SplashAndRoleScreen
-          initialStep={screen}
-          onSelectRole={handleSelectRole}
-          onOpenBazaarTrust={handleOpenBazaarTrust}
-        />
       ) : screen === 'auth' || !authUser || !family ? (
         <AuthOnboarding
           selectedRole={selectedRole}
+          onChangeRole={setSelectedRole}
+          targetSpaceLabel={
+            pendingHub === 'safety'
+              ? 'Safety'
+              : pendingHub === 'library'
+                ? 'Library'
+                : undefined
+          }
           authUser={authUser}
           profile={profile}
           family={family}
-          onBack={() => setScreen('role')}
+          onBack={handleReturnToHub}
           onComplete={handleOnboardingComplete}
         />
       ) : activeHub === 'hub' ? (
         <HubSelector
-          role={screen === 'parent' ? 'parent' : 'student'}
-          userName={screen === 'parent' ? family.parentName : family.studentName}
+          role={getSignedInRole()}
+          userName={
+            getSignedInRole() === 'parent'
+              ? family.parentName
+              : family.studentName
+          }
+          isSignedIn
           lastHub={lastHub}
           onSelectHub={handleSelectHub}
           onSignOut={() => void handleSignOut()}
@@ -387,7 +468,7 @@ function HikmoraApp() {
           <SwitchHubBar
             activeHub={activeHub}
             role={screen === 'parent' ? 'parent' : 'student'}
-            onSwitchHub={() => setActiveHub('hub')}
+            onSwitchHub={handleReturnToHub}
             onSelectHub={handleSelectHub}
           />
           {activeHub === 'directory' ? (
@@ -433,11 +514,9 @@ function HikmoraApp() {
       <PrayerPauseOverlay />
       <CompanionChatDrawer
         hidden={
-          !authReady ||
+          screen === 'hub' ||
           family?.safetyStatus === 'RED_ALERT' ||
-          ((screen === 'student' || screen === 'parent') &&
-            Boolean(authUser && family) &&
-            activeHub === 'hub')
+          activeHub === 'hub'
         }
       />
       <OfflineIndicator />

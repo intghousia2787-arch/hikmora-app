@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Qalbi OS",
   "short_name": "Qalbi OS",
-  "description": "Qalbi OS — Ethical family learning hub, Maktabat al-Hikmah offline library, safety shield, and BazaarTrust local community directory.",
+  "description": "Qalbi OS — Ethical family learning hub, Maktabat al-Hikmah offline library, safety shield, and Khidmat Hub local community directory.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

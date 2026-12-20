@@ -98,6 +98,8 @@ import {
   VerseContextDrawer,
   type VerseContextTarget,
 } from './VerseContextDrawer';
+import maktabatHeaderLight from '../assets/images/maktabat_header_light_1795746524461.jpg';
+import maktabatHeaderNight from '../assets/images/maktabat_header_night_1795746523797.jpg';
 
 type LibraryTab = 'quran' | 'hadith' | 'duas';
 type QuranBrowseMode = 'surah' | 'juz';
@@ -1278,13 +1280,13 @@ export const IslamicLibraryView: React.FC<IslamicLibraryViewProps> = ({
       <section className="relative z-10 rounded-3xl overflow-hidden border border-[#B48A3E]/55 dark:border-[#F59E0B]/35 bg-[#065F46] dark:bg-[#042F2E] text-white shadow-sm">
         {/* Subtle dual-mode generated artwork + 6% architectural arch & arabesque SVG watermark */}
         <img
-          src="/src/assets/images/maktabat_header_light_1795746524461.jpg"
+          src={maktabatHeaderLight}
           alt=""
           aria-hidden="true"
           className="absolute inset-0 w-full h-full object-cover opacity-20 dark:hidden pointer-events-none"
         />
         <img
-          src="/src/assets/images/maktabat_header_night_1795746523797.jpg"
+          src={maktabatHeaderNight}
           alt=""
           aria-hidden="true"
           className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"

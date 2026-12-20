@@ -93,6 +93,7 @@ import { SosEmergencyOverlay } from './SosEmergencyOverlay';
 import { TeachBackRecorder } from './TeachBackRecorder';
 import { TutorialVideoHeaderLink } from './TutorialVideoModal';
 import { ThemeToggleButton } from '../lib/theme';
+import studyDeskImg from '../assets/images/ilmsafe_study_desk_1795097814000.jpg';
 import { CompanionProfileCard } from './CompanionProfileCard';
 import { FocusPresetsCard } from './FocusPresetsCard';
 import { useCompanion } from '../lib/companionContext';
@@ -1173,7 +1174,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             <div className="relative bg-[#065F46] text-white p-6 sm:p-7 overflow-hidden">
               {!deskImgErr && (
                 <img
-                  src="/src/assets/images/ilmsafe_study_desk_1795097814000.jpg"
+                  src={studyDeskImg}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"

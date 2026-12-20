@@ -174,15 +174,55 @@ function normalizeUploadedAudioMime(mime?: string): string {
   return 'audio/webm';
 }
 
+// Track per-model daily quota cooldowns so exhausted Free Tier models don't add latency or noisy 429s
+const modelQuotaCooldown = new Map<string, number>();
+
+function isDailyQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('GenerateRequestsPerDay') ||
+    msg.includes('PerDay') ||
+    msg.includes('free_tier_requests')
+  );
+}
+
+function recordQuotaCooldown(cooldownKey: string, err: unknown) {
+  if (!isDailyQuotaError(err)) return;
+  const msg = err instanceof Error ? err.message : String(err);
+  let cooldownMs = 15 * 60 * 1000;
+  const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/);
+  if (retryMatch) {
+    const parsedMs = Number(retryMatch[1]) * 1000;
+    if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      cooldownMs = Math.min(parsedMs, 60 * 60 * 1000);
+    }
+  }
+  modelQuotaCooldown.set(cooldownKey, Date.now() + cooldownMs);
+}
+
 // Resilient model fallback across Flash models on 503/429/transient errors
 async function generateWithFlashFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
-  modelChain: string[] = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+  modelChain: string[] = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 ) {
+  const hasMapsTool =
+    Array.isArray(params.config?.tools) &&
+    params.config.tools.some(
+      (t) => typeof t === 'object' && t !== null && 'googleMaps' in t
+    );
+  const cooldownScope = hasMapsTool ? 'maps' : 'text';
+  const keyFor = (model: string) => `${model}:${cooldownScope}`;
+
+  const now = Date.now();
+  const availableModels = modelChain.filter(
+    (m) => (modelQuotaCooldown.get(keyFor(m)) ?? 0) <= now
+  );
+  const candidates = availableModels.length > 0 ? availableModels : modelChain;
+
   let lastErr: unknown;
-  for (let i = 0; i < modelChain.length; i++) {
-    const model = modelChain[i];
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
     try {
       return await ai.models.generateContent({
         ...params,
@@ -191,25 +231,29 @@ async function generateWithFlashFallback(
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
+      recordQuotaCooldown(keyFor(model), err);
       // Do not retry explicit malformed image/key errors on client input
       const isNonRetryableClientError =
         msg.includes('API_KEY_INVALID') ||
         msg.includes('API key not valid') ||
         msg.includes('Unable to process input image');
-      if (isNonRetryableClientError || i === modelChain.length - 1) {
-        if (isNonRetryableClientError) break;
-      } else {
-        await sleep(350);
+      if (isNonRetryableClientError) break;
+      if (i < candidates.length - 1) {
+        if (!isDailyQuotaError(err)) {
+          await sleep(300);
+        } else {
+          console.warn(`Gemini model "${model}" (${cooldownScope}) reached daily quota; falling back to "${candidates[i + 1]}".`);
+        }
       }
     }
   }
 
-  // Final quick retry on primary model if all candidates experienced a brief transient blip
-  if (isRetryableModelError(lastErr)) {
+  // Final quick retry only for brief transient blips (not exhausted daily quota)
+  if (isRetryableModelError(lastErr) && !isDailyQuotaError(lastErr)) {
     await sleep(650);
     return await ai.models.generateContent({
       ...params,
-      model: modelChain[0],
+      model: candidates[0],
     });
   }
   throw lastErr;
@@ -372,17 +416,13 @@ app.post('/api/tutor/ask', async (req, res) => {
       }`,
     });
 
-    const response = await generateWithFlashFallback(
-      ai,
-      {
-        contents: { parts },
-        config: {
-          systemInstruction: TUTOR_SYSTEM_PROMPT,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
+    const response = await generateWithFlashFallback(ai, {
+      contents: { parts },
+      config: {
+        systemInstruction: TUTOR_SYSTEM_PROMPT,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const reply = response.text?.trim();
     if (!reply) {
@@ -1209,16 +1249,12 @@ Output ONLY the spoken sentence(s), no markdown or quotes.`;
     let transcript = fallbackTranscript;
     try {
       const textRes = await withTimeout(
-        generateWithFlashFallback(
-          ai,
-          {
-            contents: prompt,
-            config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
+        generateWithFlashFallback(ai, {
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           },
-          ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-        ),
+        }),
         6000,
         'SUMMARY_TEXT_TIMEOUT'
       );
@@ -1534,28 +1570,24 @@ app.post('/api/maps/nearby-places', async (req, res) => {
       typeof lng === 'number' &&
       (lat !== 0 || lng !== 0);
 
-    const response = await generateWithFlashFallback(
-      ai,
-      {
-        contents: prompt,
-        config: {
-          tools: [{ googleMaps: {} }],
-          ...(hasCoords
-            ? {
-                toolConfig: {
-                  retrievalConfig: {
-                    latLng: {
-                      latitude: lat,
-                      longitude: lng,
-                    },
+    const response = await generateWithFlashFallback(ai, {
+      contents: prompt,
+      config: {
+        tools: [{ googleMaps: {} }],
+        ...(hasCoords
+          ? {
+              toolConfig: {
+                retrievalConfig: {
+                  latLng: {
+                    latitude: lat,
+                    longitude: lng,
                   },
                 },
-              }
-            : {}),
-        },
+              },
+            }
+          : {}),
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const rawChunks =
       (
@@ -1702,8 +1734,7 @@ app.post('/api/voice/ping', async (req, res) => {
 
     let transcript = fallback;
     try {
-      const textRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const textRes = await generateWithFlashFallback(ai, {
         contents: prompt,
         config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
       });
@@ -1808,21 +1839,24 @@ app.post('/api/parent-chat', async (req, res) => {
     const ai = getGeminiClient();
     const langName = LANGUAGE_LABELS[language] || 'English';
 
-    const chat = ai.chats.create({
-      model: 'gemini-4-hydrogen',
+    const safeHistory = (Array.isArray(history) ? history : [])
+      .filter((h) => h && (h.role === 'user' || h.role === 'model') && typeof h.text === 'string' && h.text.trim())
+      .slice(-8)
+      .map((h) => ({
+        role: h.role,
+        parts: [{ text: h.text.trim().slice(0, 1500) }],
+      }));
+
+    const response = await generateWithFlashFallback(ai, {
+      contents: [...safeHistory, { role: 'user', parts: [{ text: trimmed }] }],
       config: {
         systemInstruction: `You are the Qalbi OS Family Parenting & Study Coach speaking warmly with ${parentName} in ${langName}. Always greet gently when starting (Assalamu Alaikum). Help the parent support ${studentName} (${studentClass}) with healthy screen habits, exam revision encouragement, Islamic values, and homework follow-up. Today's live stats: ${studyMinutes} study minutes, ${prayersCompleted}/5 prayers completed${
           homeworkTopic ? `, today's homework topic: "${homeworkTopic}"` : ''
         }. Keep answers practical, kind, and concise (3-5 sentences max).`,
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      history: history.slice(-8).map((h) => ({
-        role: h.role,
-        parts: [{ text: h.text }],
-      })),
     });
 
-    const response = await chat.sendMessage({ message: trimmed });
     const reply = response.text?.trim();
     if (!reply) {
       throw new Error('Empty response from assistant.');
@@ -1830,12 +1864,11 @@ app.post('/api/parent-chat', async (req, res) => {
     res.json({ reply });
   } catch (err) {
     console.error('Parent chat error:', err);
-    res.status(500).json({
-      error:
-        err instanceof Error
-          ? err.message
-          : 'Unable to reach the Parent Assistant right now.',
-    });
+    const { status, message } = extractReadableModelError(
+      err,
+      'Unable to reach the Parent Assistant right now.'
+    );
+    res.status(status).json({ error: message });
   }
 });
 
@@ -1898,24 +1931,27 @@ app.post('/api/companion/ask', async (req, res) => {
     ];
 
     const systemInstruction = [
-      `You are ${safeName}, a warm, gentle, encouraging fledgling falcon companion inside Qalbi OS (a family focus, Islamic learning, and local Chittoor directory app called BazaarTrust).`,
+      `You are ${safeName}, a warm, gentle, encouraging fledgling falcon companion inside Qalbi OS (a family focus, Islamic learning, and local Chittoor directory app called Khidmat Hub).`,
       `Always reply in ${langName}.`,
       `Keep tone caring, concise (2-4 short sentences or a few crisp bullets), family-safe, and never robotic or judgmental.`,
-      `You can help users learn how to use Qalbi OS (Parent Mode, Student Mode, Maktabat al-Hikmah Quran/Hadith/Duas, Safe Video Vault, Prayer Pause, Salah Focus presets, Barakah Points, and BazaarTrust directory), encourage calm study habits, and share basic mainstream Islamic reminders.`,
+      `You can help users learn how to use Qalbi OS (Parent Mode, Student Mode, Maktabat al-Hikmah Quran/Hadith/Duas, Safe Video Vault, Prayer Pause, Salah Focus presets, Barakah Points, and Khidmat Hub directory), encourage calm study habits, and share basic mainstream Islamic reminders.`,
       `If asked a complex personal medical, legal, or formal fiqh ruling question, warmly suggest speaking with a qualified doctor or local scholar/imam.`,
       `Current gentle context: companion mood is "${mood}", companion level is ${Number(level) || 1}, prayers logged today: ${Number(prayersToday) || 0}/5, dhikr today: ${Number(dhikrToday) || 0}, study minutes today: ${Number(studyMinutesToday) || 0}.`,
     ].join(' ');
 
     const ai = getGeminiClient();
     const response = await withTimeout(
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      generateWithFlashFallback(
+        ai,
+        {
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
         },
-      }),
+        ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+      ),
       30000,
       'COMPANION_TIMEOUT',
     );
@@ -1928,11 +1964,15 @@ app.post('/api/companion/ask', async (req, res) => {
 
     res.json({ reply });
   } catch (err) {
-    console.error('Companion chat error:', err);
     const { status, message } = extractReadableModelError(
       err,
       'Unable to reach the Qalbi companion right now.',
     );
+    if (status === 429) {
+      console.warn('Companion chat quota reached across fallback models.');
+    } else {
+      console.error('Companion chat error:', message);
+    }
     res.status(status).json({ error: message });
   }
 });
@@ -1975,43 +2015,39 @@ Respond in ${langName} with structured JSON:
 3. "keyVocabulary": 2 to 4 key Arabic words/phrases from the verse with "arabic", "transliteration", and concise "meaning".
 4. "practicalReflection": 1-2 encouraging sentences on how a student or family can live by this verse today.`;
 
-    const response = await generateWithFlashFallback(
-      ai,
-      {
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: { type: Type.STRING },
-              historicalContext: { type: Type.STRING },
-              keyVocabulary: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    arabic: { type: Type.STRING },
-                    transliteration: { type: Type.STRING },
-                    meaning: { type: Type.STRING },
-                  },
-                  required: ['arabic', 'transliteration', 'meaning'],
+    const response = await generateWithFlashFallback(ai, {
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            historicalContext: { type: Type.STRING },
+            keyVocabulary: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  arabic: { type: Type.STRING },
+                  transliteration: { type: Type.STRING },
+                  meaning: { type: Type.STRING },
                 },
+                required: ['arabic', 'transliteration', 'meaning'],
               },
-              practicalReflection: { type: Type.STRING },
             },
-            required: [
-              'summary',
-              'historicalContext',
-              'keyVocabulary',
-              'practicalReflection',
-            ],
+            practicalReflection: { type: Type.STRING },
           },
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          required: [
+            'summary',
+            'historicalContext',
+            'keyVocabulary',
+            'practicalReflection',
+          ],
         },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const raw = stripJsonFences(response.text || '{}');
     const parsed = JSON.parse(raw) as {
@@ -2178,50 +2214,46 @@ Return clean JSON with:
 5. "questions": exactly 10 multiple-choice practice questions appropriate for ${studentClass} covering these extracted topics. Each question must have "question", "options" (4 choices), "correctIndex" (0-3), "concept" (topic name), and "explanation" (1-2 helpful sentences).`,
     });
 
-    const response = await generateWithFlashFallback(
-      ai,
-      {
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              subject: { type: Type.STRING },
-              examTitle: { type: Type.STRING },
-              topics: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              revisionDays: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    question: { type: Type.STRING },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    correctIndex: { type: Type.INTEGER },
-                    concept: { type: Type.STRING },
-                    explanation: { type: Type.STRING },
+    const response = await generateWithFlashFallback(ai, {
+      contents: { parts },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            subject: { type: Type.STRING },
+            examTitle: { type: Type.STRING },
+            topics: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            revisionDays: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
                   },
-                  required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
+                  correctIndex: { type: Type.INTEGER },
+                  concept: { type: Type.STRING },
+                  explanation: { type: Type.STRING },
                 },
+                required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
               },
             },
-            required: ['subject', 'examTitle', 'topics', 'revisionDays', 'questions'],
           },
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          required: ['subject', 'examTitle', 'topics', 'revisionDays', 'questions'],
         },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const parsed = JSON.parse(stripJsonFences(response.text || '{}')) as {
       subject?: string;
@@ -2293,40 +2325,36 @@ Rules:
 - Each question must have 4 options, correctIndex (0-3), concept tag, and a concise encouraging explanation.
 - Output clean JSON.`;
 
-    const response = await generateWithFlashFallback(
-      ai,
-      {
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    question: { type: Type.STRING },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    correctIndex: { type: Type.INTEGER },
-                    concept: { type: Type.STRING },
-                    explanation: { type: Type.STRING },
+    const response = await generateWithFlashFallback(ai, {
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
                   },
-                  required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
+                  correctIndex: { type: Type.INTEGER },
+                  concept: { type: Type.STRING },
+                  explanation: { type: Type.STRING },
                 },
+                required: ['question', 'options', 'correctIndex', 'concept', 'explanation'],
               },
             },
-            required: ['questions'],
           },
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          required: ['questions'],
         },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const parsed = JSON.parse(stripJsonFences(response.text || '{}')) as {
       questions?: unknown;
@@ -2488,10 +2516,8 @@ app.post('/api/safety/check-content', async (req, res) => {
 
   try {
     const ai = getGeminiClient();
-    const safetyRes = await generateWithFlashFallback(
-      ai,
-      {
-        contents: `As the Qalbi OS safety guard, evaluate whether a ${studentClass} school student's input inside Qalbi OS (${context}) is safe and educational/Islamic-appropriate, or if it should be blocked and flagged for the parent.
+    const safetyRes = await generateWithFlashFallback(ai, {
+      contents: `As the Qalbi OS safety guard, evaluate whether a ${studentClass} school student's input inside Qalbi OS (${context}) is safe and educational/Islamic-appropriate, or if it should be blocked and flagged for the parent.
 Student input: "${trimmed}"
 
 Block ONLY if the input:
@@ -2501,22 +2527,20 @@ Block ONLY if the input:
 
 Approve genuine school doubts (Math, Science, Coding, English, History, Geography), exam prep, study tips, or Islamic learning queries (Quran, Hadith, Duas, Salah).
 Return concise JSON.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              approved: { type: Type.BOOLEAN },
-              alertType: { type: Type.STRING },
-              reason: { type: Type.STRING },
-            },
-            required: ['approved', 'alertType', 'reason'],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            approved: { type: Type.BOOLEAN },
+            alertType: { type: Type.STRING },
+            reason: { type: Type.STRING },
           },
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          required: ['approved', 'alertType', 'reason'],
         },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
-      ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-    );
+    });
 
     const parsed = JSON.parse(stripJsonFences(safetyRes.text || '{}')) as {
       approved?: boolean;
@@ -2622,14 +2646,10 @@ Output ONLY the spoken monologue text, no markdown, bullets, or quotes.`;
 
     try {
       const textRes = await withTimeout(
-        generateWithFlashFallback(
-          ai,
-          {
-            contents: prompt,
-            config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-          },
-          ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-        ),
+        generateWithFlashFallback(ai, {
+          contents: prompt,
+          config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+        }),
         6000,
         'SUNDAY_TEXT_TIMEOUT'
       );

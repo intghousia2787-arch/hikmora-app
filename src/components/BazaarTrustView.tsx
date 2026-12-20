@@ -90,10 +90,10 @@ export const BazaarTrustView: React.FC<BazaarTrustViewProps> = ({
   );
 
   useEffect(() => {
-    if (initialLanguage && initialLanguage !== lang) {
+    if (initialLanguage) {
       setLang(initialLanguage);
     }
-  }, [initialLanguage, lang]);
+  }, [initialLanguage]);
 
   const copy = BAZAAR_COPY[lang] || BAZAAR_COPY.en;
 
@@ -334,7 +334,7 @@ export const BazaarTrustView: React.FC<BazaarTrustViewProps> = ({
 
             {/* Zone 2: Clean single-line text nav links (desktop) */}
             <nav
-              aria-label="BazaarTrust navigation"
+              aria-label="Khidmat Hub navigation"
               className="hidden md:flex items-center gap-6 text-sm font-medium text-emerald-100"
             >
               <button

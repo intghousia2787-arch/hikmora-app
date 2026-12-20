@@ -1204,7 +1204,7 @@ export const BazaarAdminPanel: React.FC<BazaarAdminPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bazaartrust-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `khidmat-hub-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

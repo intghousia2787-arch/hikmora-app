@@ -853,7 +853,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               }`}
             >
               <Store className="w-4 h-4" />
-              BazaarTrust
+              Khidmat Hub
             </button>
           </div>
 

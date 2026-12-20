@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'qalbi-os-shell-v1';
+const SHELL_CACHE = 'qalbi-os-shell-v2';
 const PRESERVED_CACHES = new Set([SHELL_CACHE, 'hikmora-quran-audio-v1']);
 
 const APP_SHELL_URLS = [
@@ -20,7 +20,7 @@ self.addEventListener('install', (event) => {
       .then((cache) =>
         Promise.allSettled(
           APP_SHELL_URLS.map((url) =>
-            fetch(url, { cache: 'no-cache' }).then((res) => {
+            fetch(url, { cache: 'no-store' }).then((res) => {
               if (res.ok) return cache.put(url, res);
               return undefined;
             })
@@ -79,10 +79,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App navigations: network-first with cached app shell fallback for offline support
+  // App navigations: always bypass HTTP cache (network-first) so new deploys show immediately
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response.ok && pathname === '/' && !url.search) {
             const copy = response.clone();
@@ -98,21 +98,58 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Built static assets: stale-while-revalidate for fast loads + fresh updates
-  if (pathname.startsWith('/assets/') || STATIC_EXT_RE.test(pathname)) {
+  // Manifest and HTML files: network-first so updates to icons, name, or descriptions show immediately
+  if (pathname === '/manifest.json' || pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            void caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request);
+          return cached || Response.error();
+        })
+    );
+    return;
+  }
+
+  // Content-hashed Vite /assets/* bundles: cache-first with offline fallback (filenames change on every deploy)
+  if (pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
-        const networkPromise = fetch(request)
+        if (cached) return cached;
+        return fetch(request)
           .then((response) => {
             if (response.ok && response.type === 'basic') {
               void cache.put(request, response.clone());
             }
             return response;
           })
-          .catch(() => cached || Response.error());
+          .catch(() => Response.error());
+      })
+    );
+    return;
+  }
 
-        return cached || networkPromise;
+  // Other static files (icons/images): network-first with cache fallback
+  if (STATIC_EXT_RE.test(pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response.ok && response.type === 'basic') {
+            void cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          return cached || Response.error();
+        }
       })
     );
   }

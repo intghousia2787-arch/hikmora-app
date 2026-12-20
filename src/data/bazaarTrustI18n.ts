@@ -174,7 +174,7 @@ export const BAZAAR_LANGUAGE_OPTIONS: Array<{
 export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   en: {
     dir: 'ltr',
-    brand: 'BazaarTrust',
+    brand: 'Khidmat Hub',
     backToHikmora: 'Qalbi OS',
     heroEyebrow: 'Chittoor Local Community Directory',
     heroTitle: 'Trusted neighborhood shops and services, one tap away.',
@@ -227,9 +227,9 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
     sponsorshipNote:
       'Own a local shop? Featured Local Partner slots start at ₹99–₹299/mo for top placement.',
     whatsappMessage: (shopName) =>
-      `Assalamu Alaikum! I found ${shopName} on BazaarTrust and would like to inquire or book a service.`,
+      `Assalamu Alaikum! I found ${shopName} on Khidmat Hub and would like to inquire or book a service.`,
     shareMessage:
-      'Find trusted local barbers, auto drivers, halal meat shops, clinics, and masjids on BazaarTrust:',
+      'Find trusted local barbers, auto drivers, halal meat shops, clinics, and masjids on Khidmat Hub:',
     categories: {
       barbers: 'Barbers & Salons',
       auto: 'Auto & Cabs',
@@ -282,7 +282,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
       cancel: 'Cancel',
       successTitle: 'Submission received',
       successBody:
-        'Your shop has been saved as pending review. Once approved by the BazaarTrust admin, neighbors can find and contact you immediately.',
+        'Your shop has been saved as pending review. Once approved by the Khidmat Hub admin, neighbors can find and contact you immediately.',
       addAnother: 'Add Another Shop',
       done: 'Back to Directory',
       errors: {
@@ -349,7 +349,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
       launchSteps: [
         {
           title: '1. Publish & Save Link',
-          body: 'Deploy your app and bookmark the direct BazaarTrust link using the Share button above.',
+          body: 'Deploy your app and bookmark the direct Khidmat Hub link using the Share button above.',
         },
         {
           title: '2. Walk & List 25 Vendors First',
@@ -378,7 +378,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   },
   te: {
     dir: 'ltr',
-    brand: 'BazaarTrust',
+    brand: 'Khidmat Hub',
     backToHikmora: 'Qalbi OS',
     heroEyebrow: 'చిత్తూరు స్థానిక సమాజ డైరెక్టరీ',
     heroTitle: 'నమ్మకమైన స్థానిక దుకాణాలు మరియు సేవలు, ఒక్క ట్యాప్‌లో.',
@@ -430,9 +430,9 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
     sponsorshipNote:
       'స్థానిక దుకాణం ఉందా? ఫీచర్డ్ పార్ట్‌నర్ స్థానం ₹99–₹299/నెలకు ప్రారంభమవుతుంది.',
     whatsappMessage: (shopName) =>
-      `అస్సలాము అలైకుమ్! నేను BazaarTrust లో ${shopName} ని చూశాను. మీ సేవ గురించి తెలుసుకోవాలి లేదా బుక్ చేయాలి.`,
+      `అస్సలాము అలైకుమ్! నేను Khidmat Hub లో ${shopName} ని చూశాను. మీ సేవ గురించి తెలుసుకోవాలి లేదా బుక్ చేయాలి.`,
     shareMessage:
-      'నమ్మకమైన స్థానిక బార్బర్లు, ఆటోలు, హలాల్ మాంసం దుకాణాలు, క్లినిక్‌లు మరియు మసీదుల కోసం BazaarTrust:',
+      'నమ్మకమైన స్థానిక బార్బర్లు, ఆటోలు, హలాల్ మాంసం దుకాణాలు, క్లినిక్‌లు మరియు మసీదుల కోసం Khidmat Hub:',
     categories: {
       barbers: 'బార్బర్లు & సెలూన్లు',
       auto: 'ఆటో & క్యాబ్‌లు',
@@ -551,7 +551,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
       launchSteps: [
         {
           title: '1. పబ్లిష్ చేసి లింక్ సేవ్ చేయండి',
-          body: 'యాప్‌ను డిప్లాయ్ చేసి, పైన ఉన్న షేర్ బటన్ ద్వారా BazaarTrust లింక్‌ను సేవ్ చేయండి.',
+          body: 'యాప్‌ను డిప్లాయ్ చేసి, పైన ఉన్న షేర్ బటన్ ద్వారా Khidmat Hub లింక్‌ను సేవ్ చేయండి.',
         },
         {
           title: '2. ముందుగా 25 దుకాణాలు జోడించండి',
@@ -579,7 +579,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   },
   ur: {
     dir: 'rtl',
-    brand: 'BazaarTrust',
+    brand: 'Khidmat Hub',
     backToHikmora: 'Qalbi OS',
     heroEyebrow: 'چتور مقامی کمیونٹی ڈائریکٹری',
     heroTitle: 'قابلِ اعتماد محلے کی دکانیں اور خدمات، بس ایک ٹیپ پر۔',
@@ -631,9 +631,9 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
     sponsorshipNote:
       'کیا آپ کی دکان ہے؟ سب سے اوپر نمایاں جگہ صرف ₹99–₹299 ماہانہ سے دستیاب ہے۔',
     whatsappMessage: (shopName) =>
-      `السلام علیکم! میں نے BazaarTrust پر ${shopName} دیکھا اور آپ کی خدمت کے بارے میں معلوم کرنا یا بکنگ کرانا چاہتا ہوں۔`,
+      `السلام علیکم! میں نے Khidmat Hub پر ${shopName} دیکھا اور آپ کی خدمت کے بارے میں معلوم کرنا یا بکنگ کرانا چاہتا ہوں۔`,
     shareMessage:
-      'قابلِ اعتماد مقامی نائی، آٹو، حلال گوشت کی دکانوں، کلینکس اور مساجد کے لیے BazaarTrust دیکھیں:',
+      'قابلِ اعتماد مقامی نائی، آٹو، حلال گوشت کی دکانوں، کلینکس اور مساجد کے لیے Khidmat Hub دیکھیں:',
     categories: {
       barbers: 'نائی اور سیلون',
       auto: 'آٹو اور کیب',
@@ -752,7 +752,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
       launchSteps: [
         {
           title: '1. پبلش کریں اور لنک محفوظ کریں',
-          body: 'ایپ کو لائیو کریں اور اوپر موجود شیئر بٹن سے BazaarTrust کا لنک محفوظ کر لیں۔',
+          body: 'ایپ کو لائیو کریں اور اوپر موجود شیئر بٹن سے Khidmat Hub کا لنک محفوظ کر لیں۔',
         },
         {
           title: '2. پہلے 25 مقامی دکاندار شامل کریں',
@@ -780,7 +780,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
   },
   hi: {
     dir: 'ltr',
-    brand: 'BazaarTrust',
+    brand: 'Khidmat Hub',
     backToHikmora: 'Qalbi OS',
     heroEyebrow: 'चित्तूर स्थानीय कम्युनिटी डायरेक्टरी',
     heroTitle: 'भरोसेमंद मोहल्ले की दुकानें और सेवाएँ, बस एक टैप पर।',
@@ -832,9 +832,9 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
     sponsorshipNote:
       'क्या आपकी दुकान है? सबसे ऊपर फ़ीचर्ड स्लॉट ₹99–₹299/माह से शुरू होते हैं।',
     whatsappMessage: (shopName) =>
-      `अस्सलामु अलैकुम! मैंने BazaarTrust पर ${shopName} देखा और आपकी सेवा के बारे में जानकारी या बुकिंग लेना चाहता हूँ।`,
+      `अस्सलामु अलैकुम! मैंने Khidmat Hub पर ${shopName} देखा और आपकी सेवा के बारे में जानकारी या बुकिंग लेना चाहता हूँ।`,
     shareMessage:
-      'भरोसेमंद स्थानीय नाई, ऑटो, हलाल मीट शॉप, क्लिनिक और मस्जिदों के लिए BazaarTrust:',
+      'भरोसेमंद स्थानीय नाई, ऑटो, हलाल मीट शॉप, क्लिनिक और मस्जिदों के लिए Khidmat Hub:',
     categories: {
       barbers: 'नाई और सैलून',
       auto: 'ऑटो और कैब',
@@ -953,7 +953,7 @@ export const BAZAAR_COPY: Record<BazaarLanguage, BazaarCopy> = {
       launchSteps: [
         {
           title: '1. पब्लिश करें और लिंक सेव करें',
-          body: 'ऐप लाइव करें और ऊपर शेयर बटन से BazaarTrust का सीधा लिंक सेव करें।',
+          body: 'ऐप लाइव करें और ऊपर शेयर बटन से Khidmat Hub का सीधा लिंक सेव करें।',
         },
         {
           title: '2. पहले 25 दुकानदार जोड़ें',

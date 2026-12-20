@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "headers": [
     {
-      "source": "/(index.html|sw.js|manifest.json)",
+      "source": "/",
       "headers": [
         {
           "key": "Cache-Control",
@@ -13,7 +13,25 @@
       ]
     },
     {
-      "source": "/",
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.json",
       "headers": [
         {
           "key": "Cache-Control",
@@ -33,7 +51,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|sw\\.js|manifest\\.json|favicon\\.ico|.*\\..*).*)",
+      "source": "/((?!api/|assets/).*)",
       "destination": "/index.html"
     }
   ]

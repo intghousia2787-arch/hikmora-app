@@ -246,7 +246,7 @@ export const ScreenTimeWalletCard: React.FC<ScreenTimeWalletCardProps> = ({
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-[#D97706] dark:text-[#F59E0B]" />
                 )}
-                Brain Games
+                Halal Games
               </button>
             )}
           </div>
@@ -349,7 +349,7 @@ export const ScreenTimeWalletCard: React.FC<ScreenTimeWalletCardProps> = ({
                 },
                 {
                   key: 'lockRewardGames' as const,
-                  label: 'Lock Reward Games',
+                  label: 'Lock Halal Games',
                   sub: 'Require daily target or PIN',
                   checked: toolkit.lockRewardGames,
                 },

@@ -29,10 +29,32 @@ import {
 } from './types';
 
 const GUEST_STORAGE_KEY = 'qalbi_companion_state_v1';
+export const COMPANION_NAME_STORAGE_KEY = 'qalbi_companion_name';
 const LANG_STORAGE_KEY = 'qalbi_app_language_v1';
 const PAUSE_UNTIL_STORAGE_KEY = 'qalbi_prayer_pause_until_v1';
 const AUTO_SALAH_KEY = 'hikmora_auto_salah_pause';
+const DEFAULT_COMPANION_NAME = 'Habibi';
 const VAULT_PAUSE_WINDOW_MS = 20 * 60 * 1000;
+
+function readExplicitCompanionName(): string | null {
+  try {
+    const raw = localStorage.getItem(COMPANION_NAME_STORAGE_KEY);
+    const cleaned = raw ? raw.trim().slice(0, 28) : '';
+    return cleaned || null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveCompanionName(raw?: string | null): string {
+  const explicit = readExplicitCompanionName();
+  if (explicit) return explicit;
+  const cleaned = typeof raw === 'string' ? raw.trim().slice(0, 28) : '';
+  if (!cleaned || cleaned.toLowerCase() === 'haya') {
+    return DEFAULT_COMPANION_NAME;
+  }
+  return cleaned;
+}
 
 interface StoredCompanionState {
   name: string;
@@ -59,8 +81,9 @@ function readAutoSalahDefault(): boolean {
 
 function readStoredState(familyCode?: string | null): StoredCompanionState {
   const today = getTodayDateKey();
+  const explicitName = readExplicitCompanionName();
   const fallback: StoredCompanionState = {
-    name: 'Haya',
+    name: explicitName || DEFAULT_COMPANION_NAME,
     barakahPoints: 0,
     dhikrDateKey: today,
     dhikrToday: 0,
@@ -80,10 +103,7 @@ function readStoredState(familyCode?: string | null): StoredCompanionState {
       typeof parsed.dhikrDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dhikrDateKey)
         ? parsed.dhikrDateKey
         : today;
-    const name =
-      typeof parsed.name === 'string' && parsed.name.trim()
-        ? parsed.name.trim().slice(0, 28)
-        : 'Haya';
+    const name = resolveCompanionName(parsed.name);
     const barakahPoints =
       typeof parsed.barakahPoints === 'number' && Number.isFinite(parsed.barakahPoints)
         ? Math.max(0, Math.min(1000000, Math.floor(parsed.barakahPoints)))
@@ -305,7 +325,7 @@ export const CompanionProvider: React.FC<CompanionProviderProps> = ({
       if (!remote) return;
       const today = getTodayDateKey();
       const nextState: StoredCompanionState = {
-        name: remote.name || 'Haya',
+        name: resolveCompanionName(remote.name),
         barakahPoints: Math.max(0, remote.barakahPoints),
         dhikrDateKey: today,
         dhikrToday: remote.dhikrDateKey === today ? Math.max(0, remote.dhikrToday) : 0,
@@ -373,6 +393,11 @@ export const CompanionProvider: React.FC<CompanionProviderProps> = ({
     const cleaned = nextName.trim().slice(0, 28);
     if (!cleaned) return;
     dirtyRef.current = true;
+    try {
+      localStorage.setItem(COMPANION_NAME_STORAGE_KEY, cleaned);
+    } catch {
+      // Ignore storage access errors
+    }
     setState((prev) => ({ ...prev, name: cleaned }));
   }, []);
 
@@ -627,7 +652,7 @@ export const CompanionProvider: React.FC<CompanionProviderProps> = ({
           key={toast.id}
           role="status"
           aria-live="polite"
-          className="haya-pop fixed top-4 left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-2xl bg-[#065F46] text-amber-50 border border-amber-300/45 shadow-xl flex items-center gap-2 text-xs sm:text-sm font-semibold pointer-events-none"
+          className="habibi-pop fixed top-4 left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-2xl bg-[#065F46] text-amber-50 border border-amber-300/45 shadow-xl flex items-center gap-2 text-xs sm:text-sm font-semibold pointer-events-none"
         >
           <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
           <span className="truncate">{toast.message}</span>

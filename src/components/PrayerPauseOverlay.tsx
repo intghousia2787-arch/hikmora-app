@@ -114,7 +114,7 @@ export const PrayerPauseOverlay: React.FC = () => {
       dir={isRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#041F1E]/95 backdrop-blur-md text-amber-50 overflow-y-auto"
     >
-      <div className="haya-pop relative w-full max-w-lg rounded-[28px] bg-[#042F2E] border border-amber-400/25 shadow-2xl p-6 sm:p-7 my-auto space-y-6">
+      <div className="habibi-pop relative w-full max-w-lg rounded-[28px] bg-[#042F2E] border border-amber-400/25 shadow-2xl p-6 sm:p-7 my-auto space-y-6">
         <button
           type="button"
           onClick={closePrayerPause}

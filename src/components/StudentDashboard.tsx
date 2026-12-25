@@ -75,7 +75,7 @@ import type {
   TutorMessage,
 } from '../lib/types';
 import { AppLockOverlay } from './AppLockOverlay';
-import { BrainTrainingGames } from './BrainTrainingGames';
+import { HalalGames } from './HalalGames';
 import { ExamPlannerSection } from './ExamPlannerSection';
 import { FamilyBarakahBoard } from './FamilyBarakahBoard';
 import { GuidedFocusTimer } from './GuidedFocusTimer';
@@ -174,6 +174,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [activeView, setActiveView] = useState<
     'hub' | 'videos' | 'focus' | 'exams' | 'library'
   >(initialView);
+  const [studiedInSession, setStudiedInSession] = useState(false);
   useEffect(() => {
     setActiveView(initialView);
   }, [initialView]);
@@ -646,6 +647,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const handleFocusSessionComplete = React.useCallback(
     (mins: number) => {
+      setStudiedInSession(true);
       const pts = mins >= 25 ? 20 : 10;
       awardBarakah(pts, formatTemplate(COMPANION_UI[companionLang].toastStudy, { mins, pts }));
     },
@@ -849,7 +851,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               [
                 { id: 'hub', label: 'Study Hub' },
                 { id: 'videos', label: 'Safe Video Vault' },
-                { id: 'focus', label: 'Focus & Arcade' },
+                { id: 'focus', label: 'Study & Halal Games' },
                 { id: 'exams', label: 'Exam Planner' },
                 { id: 'library', label: 'Maktabat al-Hikmah' },
               ] as const
@@ -919,9 +921,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               [
                 { id: 'hub', label: 'Hub' },
                 { id: 'videos', label: 'Videos' },
-                { id: 'focus', label: 'Focus & Games' },
+                { id: 'focus', label: 'Study & Games' },
                 { id: 'exams', label: 'Exams' },
-                { id: 'library', label: 'Library' },
+                { id: 'library', label: 'Maktabat al-Hikmah' },
               ] as const
             ).map((tab) => (
               <button
@@ -1004,10 +1006,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               onSessionComplete={handleFocusSessionComplete}
             />
             <FocusPresetsCard />
-            <BrainTrainingGames
+            <HalalGames
               family={family}
               actorUid={actorUid}
               toolkit={toolkit}
+              studyMinutesToday={studyMinutesToday}
+              sessionUnlocked={studiedInSession}
               pinOverrideActive={pinOverrideActive}
               onRequestPinOverride={() => setShowModuleOverridePin(true)}
               onGoToDailyQuiz={() => setShowDailyPracticeQuiz(true)}
@@ -1844,7 +1848,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       {showModuleOverridePin && (
         <PinPadModal
           title="Parent PIN Study Override"
-          subtitle="Enter 4-digit Parent PIN to unlock Safe Video Vault & Reward Games today"
+          subtitle="Enter 4-digit Parent PIN to unlock Safe Video Vault & Halal Games today"
           familyCode={family.familyCode}
           pinHash={family.pinHash}
           onCancel={() => setShowModuleOverridePin(false)}

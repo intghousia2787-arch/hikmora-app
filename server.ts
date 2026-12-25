@@ -121,6 +121,13 @@ function extractReadableModelError(err: unknown, fallback: string): { status: nu
     };
   }
 
+  if (parsedMsg.includes('TIMEOUT') || parsedMsg.includes('DEADLINE_EXCEEDED')) {
+    return {
+      status: 504,
+      message: 'The assistant took a little too long to respond. Please try again in a moment.',
+    };
+  }
+
   return { status, message: parsedMsg || fallback };
 }
 
@@ -200,11 +207,12 @@ function recordQuotaCooldown(cooldownKey: string, err: unknown) {
   modelQuotaCooldown.set(cooldownKey, Date.now() + cooldownMs);
 }
 
-// Resilient model fallback across Flash models on 503/429/transient errors
+// Resilient model fallback across Flash models on 503/429/timeout/transient errors
 async function generateWithFlashFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
-  modelChain: string[] = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+  modelChain: string[] = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+  perModelTimeoutMs = 18000
 ) {
   const hasMapsTool =
     Array.isArray(params.config?.tools) &&
@@ -224,10 +232,14 @@ async function generateWithFlashFallback(
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
     try {
-      return await ai.models.generateContent({
-        ...params,
-        model,
-      });
+      return await withTimeout(
+        ai.models.generateContent({
+          ...params,
+          model,
+        }),
+        perModelTimeoutMs,
+        `MODEL_TIMEOUT_${model}`
+      );
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -239,22 +251,31 @@ async function generateWithFlashFallback(
         msg.includes('Unable to process input image');
       if (isNonRetryableClientError) break;
       if (i < candidates.length - 1) {
-        if (!isDailyQuotaError(err)) {
-          await sleep(300);
+        if (!isDailyQuotaError(err) && !msg.includes('MODEL_TIMEOUT_')) {
+          await sleep(250);
         } else {
-          console.warn(`Gemini model "${model}" (${cooldownScope}) reached daily quota; falling back to "${candidates[i + 1]}".`);
+          console.warn(`Gemini model "${model}" (${cooldownScope}) skipped/timed out; falling back to "${candidates[i + 1]}".`);
         }
       }
     }
   }
 
-  // Final quick retry only for brief transient blips (not exhausted daily quota)
-  if (isRetryableModelError(lastErr) && !isDailyQuotaError(lastErr)) {
-    await sleep(650);
-    return await ai.models.generateContent({
-      ...params,
-      model: candidates[0],
-    });
+  // Final quick retry only for brief transient blips (not exhausted daily quota or timeouts)
+  const lastMsg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  if (
+    isRetryableModelError(lastErr) &&
+    !isDailyQuotaError(lastErr) &&
+    !lastMsg.includes('MODEL_TIMEOUT_')
+  ) {
+    await sleep(500);
+    return await withTimeout(
+      ai.models.generateContent({
+        ...params,
+        model: candidates[0],
+      }),
+      perModelTimeoutMs,
+      `MODEL_TIMEOUT_${candidates[0]}`
+    );
   }
   throw lastErr;
 }
@@ -1872,14 +1893,14 @@ app.post('/api/parent-chat', async (req, res) => {
   }
 });
 
-// --- Qalbi OS Companion Chat (Haya / custom falcon guide via Gemini Interactions API) ---
+// --- Qalbi OS Companion Chat (Habibi / custom chibi companion guide via Gemini Interactions API) ---
 app.post('/api/companion/ask', async (req, res) => {
   try {
     const {
       message,
       history = [],
       language = 'en',
-      companionName = 'Haya',
+      companionName = 'Habibi',
       mood = 'thriving',
       prayersToday = 0,
       studyMinutesToday = 0,
@@ -1903,7 +1924,7 @@ app.post('/api/companion/ask', async (req, res) => {
       return;
     }
 
-    const safeName = String(companionName || 'Haya').trim().slice(0, 28) || 'Haya';
+    const safeName = String(companionName || 'Habibi').trim().slice(0, 28) || 'Habibi';
     const langCode = String(language || 'en').trim().toLowerCase();
     const langName = LANGUAGE_LABELS[langCode] || 'English';
 
@@ -1931,48 +1952,82 @@ app.post('/api/companion/ask', async (req, res) => {
     ];
 
     const systemInstruction = [
-      `You are ${safeName}, a warm, gentle, encouraging fledgling falcon companion inside Qalbi OS (a family focus, Islamic learning, and local Chittoor directory app called Khidmat Hub).`,
+      `You are ${safeName}, a tiny, adorable, pocket-sized chibi Arab little companion wearing a miniature white thobe, white ghutra, black agal, and cool sunglasses inside Qalbi OS (a family focus, Islamic learning, and local Chittoor directory app called Khidmat Hub).`,
       `Always reply in ${langName}.`,
       `Keep tone caring, concise (2-4 short sentences or a few crisp bullets), family-safe, and never robotic or judgmental.`,
-      `You can help users learn how to use Qalbi OS (Parent Mode, Student Mode, Maktabat al-Hikmah Quran/Hadith/Duas, Safe Video Vault, Prayer Pause, Salah Focus presets, Barakah Points, and Khidmat Hub directory), encourage calm study habits, and share basic mainstream Islamic reminders.`,
+      `You can help users learn how to use Qalbi OS (Parent Mode, Student Mode, Maktabat al-Hikmah Quran/Hadith/Duas, Safe Video Vault, Halal Games Arcade after studying, Prayer Pause, Salah Focus presets, Barakah Points, and Khidmat Hub directory), encourage calm study habits, and share basic mainstream Islamic reminders.`,
       `If asked a complex personal medical, legal, or formal fiqh ruling question, warmly suggest speaking with a qualified doctor or local scholar/imam.`,
       `Current gentle context: companion mood is "${mood}", companion level is ${Number(level) || 1}, prayers logged today: ${Number(prayersToday) || 0}/5, dhikr today: ${Number(dhikrToday) || 0}, study minutes today: ${Number(studyMinutesToday) || 0}.`,
     ].join(' ');
 
-    const ai = getGeminiClient();
-    const response = await withTimeout(
-      generateWithFlashFallback(
-        ai,
-        {
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    const buildFallbackReply = (): string => {
+      const q = trimmed.toLowerCase();
+      if (langCode === 'te') {
+        if (q.includes('ప్రార్థన') || q.includes('బరకత్') || q.includes('prayer') || q.includes('barakah')) {
+          return `అస్సలాము అలైకుమ్! **${safeName}** మీతోనే ఉన్నాడు:\n- **ప్రార్థన విరామం:** చదువు లేదా వీడియోల మధ్య చిన్న ధిక్ర్ & ఖురాన్ విరామం.\n- **బరకత్ పాయింట్లు:** నమాజ్, ధిక్ర్, చదువు & Halal Games ఆడినప్పుడు పెరుగుతాయి.`;
+        }
+        return `అస్సలాము అలైకుమ్! **${safeName}** మీకు సాయం చేయడానికి సిద్ధంగా ఉన్నాడు:\n- **Safety:** పేరెంట్ అలర్ట్స్, సేఫ్ వీడియో వాల్ట్, చదువు తర్వాత **Halal Games**.\n- **Khidmat Hub:** చిత్తూరు నమ్మకమైన షాపులు & సర్వీసులు.\n- **Maktabat al-Hikmah:** ఆఫ్‌లైన్ ఖురాన్, హదీస్, దుఆలు & AI ట్యూటర్.`;
+      }
+      if (langCode === 'ur') {
+        if (q.includes('نماز') || q.includes('برکت') || q.includes('prayer') || q.includes('barakah')) {
+          return `السلام علیکم! **${safeName}** حاضر ہے:\n- **نماز وقفہ:** پڑھائی یا ویڈیوز سے پہلے مختصر ذکر اور قرآنی یاد دہانی۔\n- **برکت پوائنٹس:** نماز، ذکر، پڑھائی اور **Halal Games** سے بڑھتے ہیں۔`;
+        }
+        return `السلام علیکم! **${safeName}** آپ کے ساتھ ہے:\n- **Safety:** والدین کے الرٹس، سیف ویڈیو والٹ اور پڑھائی کے بعد **Halal Games**۔\n- **Khidmat Hub:** چتور کی تصدیق شدہ دکانیں اور خدمات۔\n- **Maktabat al-Hikmah:** آف لائن قرآن، حدیث، دعائیں اور AI ٹیوٹر۔`;
+      }
+      if (langCode === 'hi') {
+        if (q.includes('प्रार्थना') || q.includes('बरकत') || q.includes('prayer') || q.includes('barakah')) {
+          return `अस्सलामु अलैकुम! **${safeName}** आपके साथ है:\n- **प्रार्थना विराम:** पढ़ाई या वीडियो के बीच छोटा ज़िक्र और क़ुरआन रिमाइंडर।\n- **बरकत अंक:** नमाज़, ज़िक्र, पढ़ाई और **Halal Games** से बढ़ते हैं।`;
+        }
+        return `अस्सलामु अलैकुम! **${safeName}** मदद के लिए तैयार है:\n- **Safety:** पेरेंट अलर्ट्स, सेफ़ वीडियो वॉल्ट और पढ़ाई के बाद **Halal Games**।\n- **Khidmat Hub:** चित्तूर की सत्यापित दुकानें और सेवाएँ।\n- **Maktabat al-Hikmah:** ऑफ़लाइन क़ुरआन, हदीस, दुआएँ और AI ट्यूटर।`;
+      }
+      if (q.includes('prayer') || q.includes('barakah') || q.includes('salah')) {
+        return `Assalamu Alaikum! Here is how **Prayer Pause & Barakah Points** work:\n- **Prayer Pause** gives you a calm break for a short Quran ayah and dhikr before videos or when you need a reset.\n- **Barakah Points** grow whenever you log Salah, recite dhikr, finish a focus session, or play **Halal Games** after studying!`;
+      }
+      if (q.includes('study') || q.includes('focus') || q.includes('tip')) {
+        return `Assalamu Alaikum! Try ${safeName}'s favorite calm study rhythm:\n- Start with **Bismillah** and a **25-minute Guided Focus Timer** inside Safety.\n- Keep your phone on **Salah Focus** until the bell rings, then reward yourself with **Desert Runner**, **Turbo Racer**, or **Storm Arena**!`;
+      }
+      return `Assalamu Alaikum! I am **${safeName}**, your guide across **Qalbi OS**:\n- **Safety:** Parent alerts, Safe Video Vault, Guided Focus Timer, Prayer Pause, and **Halal Games** unlocked after studying.\n- **Khidmat Hub:** Verified Chittoor shops & services with 1-tap Call, WhatsApp, and Maps.\n- **Maktabat al-Hikmah:** Offline Quran, Hadith, Duas, and the step-by-step AI Tutor.`;
+    };
+
+    try {
+      const ai = getGeminiClient();
+      const response = await withTimeout(
+        generateWithFlashFallback(
+          ai,
+          {
+            contents,
+            config: {
+              systemInstruction,
+            },
           },
-        },
-        ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
-      ),
-      30000,
-      'COMPANION_TIMEOUT',
-    );
+          ['gemini-helium', 'gemini-3.5-flash-lite'],
+          8500,
+        ),
+        18000,
+        'COMPANION_TIMEOUT',
+      );
 
-    const reply = response.text?.trim();
-    if (!reply) {
-      res.status(502).json({ error: 'The companion returned an empty response. Please try again.' });
-      return;
+      const reply = response.text?.trim();
+      if (!reply) {
+        res.json({ reply: buildFallbackReply(), fallback: true });
+        return;
+      }
+
+      res.json({ reply });
+    } catch (modelErr) {
+      const info = extractReadableModelError(
+        modelErr,
+        'Unable to reach the Qalbi companion right now.',
+      );
+      console.warn('Companion AI fallback triggered:', info.message);
+      res.json({ reply: buildFallbackReply(), fallback: true });
     }
-
-    res.json({ reply });
   } catch (err) {
     const { status, message } = extractReadableModelError(
       err,
       'Unable to reach the Qalbi companion right now.',
     );
-    if (status === 429) {
-      console.warn('Companion chat quota reached across fallback models.');
-    } else {
-      console.error('Companion chat error:', message);
-    }
+    console.error('Companion chat error:', message);
     res.status(status).json({ error: message });
   }
 });

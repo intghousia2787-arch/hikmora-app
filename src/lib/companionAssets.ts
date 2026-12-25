@@ -1,13 +1,13 @@
-import hayaThrivingImg from '../assets/images/haya_falcon_thriving_1797611239243.jpg';
-import hayaRestingImg from '../assets/images/haya_falcon_resting_1797611240734.jpg';
-import hayaSleepyImg from '../assets/images/haya_falcon_sleepy_1797611239759.jpg';
-import hayaAvatarImg from '../assets/images/haya_falcon_avatar_1797611240418.jpg';
+import habibiThrivingImg from '../assets/images/habibi_thriving_1797765599313.jpg';
+import habibiRestingImg from '../assets/images/habibi_resting_1797765600175.jpg';
+import habibiSleepyImg from '../assets/images/habibi_sleepy_1797765600882.jpg';
+import habibiAvatarImg from '../assets/images/habibi_avatar_1797765598766.jpg';
 import type { CompanionMood } from './types';
 
 export const COMPANION_MOOD_IMAGES: Record<CompanionMood, string> = {
-  thriving: hayaThrivingImg,
-  resting: hayaRestingImg,
-  sleepy: hayaSleepyImg,
+  thriving: habibiThrivingImg,
+  resting: habibiRestingImg,
+  sleepy: habibiSleepyImg,
 };
 
-export const COMPANION_AVATAR_IMAGE = hayaAvatarImg;
+export const COMPANION_AVATAR_IMAGE = habibiAvatarImg;

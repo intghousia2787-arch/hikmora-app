@@ -4,31 +4,11 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
-  initializeFirestore,
-  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-
-function createFirestoreDb(): Firestore {
-  if (typeof window === 'undefined') {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
-  try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
-  } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
-}
-
-export const db = createFirestoreDb();
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -85,17 +65,51 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+async function testConnection(retriesRemaining = 1) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+    const message = error instanceof Error ? error.message : String(error);
+
+    // permission-denied confirms the backend is reachable and security rules responded.
+    if (code === 'permission-denied') {
+      return;
+    }
+
+    const isOfflineOrUnavailable =
+      code === 'unavailable' ||
+      message.toLowerCase().includes('the client is offline');
+
+    if (isOfflineOrUnavailable) {
+      if (retriesRemaining > 0) {
+        setTimeout(() => {
+          void testConnection(retriesRemaining - 1);
+        }, 3000);
+        return;
+      }
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        console.error('Please check your Firebase configuration.');
+      }
     }
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  const scheduleCheck = () => {
+    setTimeout(() => {
+      void testConnection();
+    }, 1500);
+  };
+  if (document.readyState === 'complete') {
+    scheduleCheck();
+  } else {
+    window.addEventListener('load', scheduleCheck, { once: true });
+  }
+}

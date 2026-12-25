@@ -2523,7 +2523,7 @@ export function subscribeCompanionProfile(
       onChange({
         parentUid: typeof data.parentUid === 'string' ? data.parentUid : '',
         studentUid: typeof data.studentUid === 'string' ? data.studentUid : '',
-        name: clampString(typeof data.name === 'string' ? data.name : EMPTY_COMPANION_PROFILE.name, 28) || 'Haya',
+        name: clampString(typeof data.name === 'string' ? data.name : EMPTY_COMPANION_PROFILE.name, 28) || 'Habibi',
         barakahPoints: typeof data.barakahPoints === 'number' && Number.isFinite(data.barakahPoints)
           ? Math.max(0, Math.min(1000000, Math.floor(data.barakahPoints)))
           : 0,
@@ -2559,7 +2559,7 @@ export async function saveCompanionProfile(
 ): Promise<void> {
   if (!family.familyCode || !family.parentUid) return;
   const ref = doc(db, 'families', family.familyCode, 'companion', 'profile');
-  const safeName = clampString(input.name, 28) || 'Haya';
+  const safeName = clampString(input.name, 28) || 'Habibi';
   const safeDateKey = /^\d{4}-\d{2}-\d{2}$/.test(input.dhikrDateKey)
     ? input.dhikrDateKey
     : getTodayDateKey();

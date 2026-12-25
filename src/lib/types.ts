@@ -377,7 +377,7 @@ export const EMPTY_FOCUS_PRESETS: FocusPresetsState = {
 };
 
 export const EMPTY_COMPANION_PROFILE: Omit<CompanionProfileDoc, 'parentUid' | 'studentUid'> = {
-  name: 'Haya',
+  name: 'Habibi',
   barakahPoints: 0,
   dhikrDateKey: '',
   dhikrToday: 0,

@@ -85,10 +85,13 @@ export const CompanionChatDrawer: React.FC<CompanionChatDrawerProps> = ({ hidden
     }
 
     setLoading(true);
+    const controller = new AbortController();
+    const reqTimer = window.setTimeout(() => controller.abort(), 20000);
     try {
       const res = await fetch('/api/companion/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           message: trimmed,
           history: priorHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
@@ -103,7 +106,12 @@ export const CompanionChatDrawer: React.FC<CompanionChatDrawerProps> = ({ hidden
       });
       const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
       if (!res.ok || !data.reply) {
-        throw new Error(data.error || formatTemplate(ui.chatErrorFallback, { name }));
+        const rawErr = data.error || '';
+        const friendlyErr =
+          !rawErr || /^[A-Z0-9_]+$/.test(rawErr)
+            ? formatTemplate(ui.chatErrorFallback, { name })
+            : rawErr;
+        throw new Error(friendlyErr);
       }
       setMessages((prev) => [
         ...prev,
@@ -111,12 +119,16 @@ export const CompanionChatDrawer: React.FC<CompanionChatDrawerProps> = ({ hidden
       ]);
       setLastPrompt(null);
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
       const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : formatTemplate(ui.chatErrorFallback, { name });
+        err instanceof DOMException && err.name === 'AbortError'
+          ? formatTemplate(ui.chatErrorFallback, { name })
+          : !rawMsg || /^[A-Z0-9_]+$/.test(rawMsg)
+            ? formatTemplate(ui.chatErrorFallback, { name })
+            : rawMsg;
       setErrorMsg(msg);
     } finally {
+      window.clearTimeout(reqTimer);
       setLoading(false);
     }
   };
@@ -150,7 +162,7 @@ export const CompanionChatDrawer: React.FC<CompanionChatDrawerProps> = ({ hidden
       {chatOpen && (
         <div
           dir={isRtl ? 'rtl' : 'ltr'}
-          className="haya-pop fixed bottom-4 left-4 right-4 sm:right-auto sm:w-[390px] z-50 rounded-[24px] bg-[#FAF8F5] dark:bg-[#042F2E] border border-emerald-800/20 dark:border-amber-400/30 shadow-2xl flex flex-col overflow-hidden max-h-[min(560px,calc(100vh-2.5rem))]"
+          className="habibi-pop fixed bottom-4 left-4 right-4 sm:right-auto sm:w-[390px] z-50 rounded-[24px] bg-[#FAF8F5] dark:bg-[#042F2E] border border-emerald-800/20 dark:border-amber-400/30 shadow-2xl flex flex-col overflow-hidden max-h-[min(560px,calc(100vh-2.5rem))]"
         >
           <div className="px-4 py-3.5 bg-[#065F46] text-white flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">

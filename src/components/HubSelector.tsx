@@ -3,24 +3,42 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   ArrowRight,
   BookOpen,
+  CheckCircle2,
+  Circle,
+  Copy,
+  Crown,
+  Flame,
   LayoutGrid,
   LogIn,
   LogOut,
+  MoonStar,
+  RefreshCw,
   Settings,
   ShieldCheck,
+  Sparkles,
   Store,
   UserCircle2,
   X,
 } from 'lucide-react';
 import { CompanionAvatar } from './CompanionAvatar';
+import { MembershipModal, type PlanId } from './MembershipModal';
 import { useCompanion } from '../lib/companionContext';
 import {
   COMPANION_LANG_OPTIONS,
+  COMPANION_UI,
   GREETINGS,
+  QURAN_PAUSE_VERSES,
   formatTemplate,
   getDaySlot,
+  getLevelInfo,
   type CompanionLang,
 } from '../lib/companionI18n';
+import {
+  markSpaceVisitedToday,
+  readDailyProgress,
+  saveDailyProgress,
+  type DailyProgressState,
+} from '../lib/dailyStreak';
 import { ThemeToggleButton } from '../lib/theme';
 import salahSerenityImg from '../assets/images/ilmsafe_salah_serenity_1795097812990.jpg';
 import khidmatMarketImg from '../assets/images/bazaar_kirana_grocery_1797558098964.jpg';
@@ -55,8 +73,8 @@ export function saveLastHub(hub: HubKey): void {
 interface HubCopy {
   greeting: string;
   subtitle: string;
-  tapHayaHint: string;
-  hayaNotes: [string, string, string];
+  tapHabibiHint: string;
+  habibiNotes: [string, string, string];
   lastUsed: string;
   continueIn: string;
   switchSpace: string;
@@ -85,17 +103,36 @@ interface HubCopy {
   tabSafety: string;
   tabDirectory: string;
   tabLibrary: string;
+  plusBtn: string;
+  streakUnit: string;
+  dailySectionTitle: string;
+  dailySectionMeta: string;
+  questsTitle: string;
+  questDhikrTitle: string;
+  questDhikrSub: string;
+  questReflectTitle: string;
+  questReflectSub: string;
+  questSpaceTitle: string;
+  questSpaceSub: string;
+  questDoneToast: string;
+  reflectionTitle: string;
+  nextVerse: string;
+  copyVerse: string;
+  copiedVerse: string;
+  plusBannerTitle: string;
+  plusBannerSub: string;
+  plusBannerCta: string;
 }
 
 const HUB_I18N: Record<CompanionLang, HubCopy> = {
   en: {
     greeting: '{name} is here with you',
     subtitle: "Choose where you'd like to begin",
-    tapHayaHint: 'Tap {name} for a gentle reminder',
-    hayaNotes: [
-      'Small, steady steps bring lasting barakah.',
-      'Pause for Salah — your focus returns clearer.',
-      'May today be calm, kind, and full of learning.',
+    tapHabibiHint: 'Tap {name} for a gentle reminder',
+    habibiNotes: [
+      'Meet {name} — Your tiny advisor & guide on the path.',
+      '{name} is cheering you on to pray & study on time!',
+      '{name} suggests a calm mint-tea breather whenever focus dips.',
     ],
     lastUsed: 'Last Used',
     continueIn: 'Continue in {space}',
@@ -104,8 +141,8 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     signIn: 'Sign In / Family Account',
     settingsLabel: 'Settings & Profile',
     appearanceLabel: 'Theme',
-    companionLabel: 'Companion Name',
-    renamePlaceholder: 'Haya',
+    companionLabel: 'Name Your Companion',
+    renamePlaceholder: 'Habibi',
     saveLabel: 'Save',
     guestLabel: 'Browsing as Guest',
     roleParent: 'Parent',
@@ -120,23 +157,42 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     directorySubtitle:
       'Chittoor local directory — verified shops, barbers, autos, clinics, 1-tap Call/WhatsApp/Maps & appointments.',
     directoryAction: 'Open Khidmat Hub',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     libraryMeta: 'Quran · Hadith · AI Tutor',
     librarySubtitle:
-      'Maktabat al-Hikmah, offline Quran, study guides, AI Tutor & photo homework checker.',
-    libraryAction: 'Open Library',
+      'Offline Quran, Hadith, Hisn al-Muslim, study guides, AI Tutor & photo homework checker.',
+    libraryAction: 'Open Maktabat al-Hikmah',
     tabSafety: 'Safety',
     tabDirectory: 'Khidmat Hub',
-    tabLibrary: 'Library',
+    tabLibrary: 'Maktabat al-Hikmah',
+    plusBtn: 'Plus',
+    streakUnit: 'day streak',
+    dailySectionTitle: 'Daily Rhythm',
+    dailySectionMeta: 'Small steps build lasting barakah',
+    questsTitle: "Today's Quests",
+    questDhikrTitle: 'Recite 10× SubhanAllah',
+    questDhikrSub: 'Tap to count · +10 Barakah',
+    questReflectTitle: "Read today's Quran reflection",
+    questReflectSub: 'Tap to mark read · +10 Barakah',
+    questSpaceTitle: 'Open a Qalbi OS space',
+    questSpaceSub: 'Safety, Khidmat Hub, or Maktabat al-Hikmah · +10 Barakah',
+    questDoneToast: 'MashaAllah! Daily quest complete · +10 Barakah',
+    reflectionTitle: 'Daily Reflection',
+    nextVerse: 'Another Verse',
+    copyVerse: 'Copy',
+    copiedVerse: 'Verse copied!',
+    plusBannerTitle: 'Unlock Qalbi Plus for your home or Chittoor shop',
+    plusBannerSub: 'Unlimited AI Tutor, multi-child family sync & verified partner placement — free core features always stay free.',
+    plusBannerCta: 'View Plans',
   },
   te: {
     greeting: '{name} మీతోనే ఉంది',
     subtitle: 'మీరు ఎక్కడ ప్రారంభించాలనుకుంటున్నారో ఎంచుకోండి',
-    tapHayaHint: 'ఒక శుభ సూచన కోసం {name} పై ట్యాప్ చేయండి',
-    hayaNotes: [
-      'చిన్న, నిరంతర అడుగులు ఎంతో బరకత్ తెస్తాయి.',
-      'సలాహ్ కోసం చిన్న విరామం — మీ ఏకాగ్రత మరింత స్పష్టమవుతుంది.',
-      'ఈరోజు మీకు ప్రశాంతంగా మరియు విజ్ఞానభరితంగా ఉండాలి.',
+    tapHabibiHint: 'ఒక శుభ సూచన కోసం {name} పై ట్యాప్ చేయండి',
+    habibiNotes: [
+      '{name} ని కలవండి — మీ దారిలో చిన్న మార్గదర్శి & స్నేహితుడు.',
+      'సమయానికి నమాజ్ & చదువు కోసం {name} మిమ్మల్ని ప్రోత్సహిస్తోంది!',
+      'ఏకాగ్రత తగ్గినప్పుడు {name} ఒక చిన్న విరామం తీసుకోమని సూచిస్తోంది.',
     ],
     lastUsed: 'చివరిగా వాడినది',
     continueIn: '{space} లో కొనసాగండి',
@@ -145,8 +201,8 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     signIn: 'సైన్ ఇన్ / ఫ్యామిలీ ఖాతా',
     settingsLabel: 'సెట్టింగులు & ప్రొఫైల్',
     appearanceLabel: 'థీమ్',
-    companionLabel: 'సహచరి పేరు',
-    renamePlaceholder: 'Haya',
+    companionLabel: 'మీ సహచరుడికి పేరు పెట్టండి',
+    renamePlaceholder: 'Habibi',
     saveLabel: 'సేవ్',
     guestLabel: 'అతిథిగా చూస్తున్నారు',
     roleParent: 'తల్లిదండ్రులు',
@@ -161,23 +217,42 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     directorySubtitle:
       'చిత్తూరు లోకల్ డైరెక్టరీ — నమ్మకమైన షాపులు, బార్బర్లు, ఆటోలు, క్లినిక్‌లు, 1-ట్యాప్ కాల్/వాట్సాప్/మ్యాప్స్.',
     directoryAction: 'Open Khidmat Hub',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     libraryMeta: 'ఖురాన్ · హదీస్ · AI ట్యూటర్',
     librarySubtitle:
-      'మక్తబత్ అల్-హిక్మా, ఆఫ్‌లైన్ ఖురాన్, స్టడీ గైడ్‌లు, AI ట్యూటర్ & ఫోటో హోమ్‌వర్క్ చెకర్.',
-    libraryAction: 'Open Library',
+      'ఆఫ్‌లైన్ ఖురాన్, హదీస్, హిస్న్ అల్-ముస్లిం, స్టడీ గైడ్‌లు, AI ట్యూటర్ & ఫోటో హోమ్‌వర్క్ చెకర్.',
+    libraryAction: 'Maktabat al-Hikmah తెరవండి',
     tabSafety: 'సేఫ్టీ',
     tabDirectory: 'Khidmat Hub',
-    tabLibrary: 'లైబ్రరీ',
+    tabLibrary: 'Maktabat al-Hikmah',
+    plusBtn: 'Plus',
+    streakUnit: 'రోజుల స్ట్రీక్',
+    dailySectionTitle: 'రోజువారీ లయ',
+    dailySectionMeta: 'చిన్న అడుగులే శాశ్వత బరకత్‌ను తెస్తాయి',
+    questsTitle: 'ఈరోజు క్విస్ట్‌లు',
+    questDhikrTitle: '10× సుబ్‌హానల్లాహ్ పఠించండి',
+    questDhikrSub: 'లెక్కించడానికి నొక్కండి · +10 బరకత్',
+    questReflectTitle: 'ఈరోజు ఖురాన్ సందేశం చదవండి',
+    questReflectSub: 'చదివినట్లు గుర్తించండి · +10 బరకత్',
+    questSpaceTitle: 'ఒక Qalbi OS విభాగాన్ని తెరవండి',
+    questSpaceSub: 'Safety, Khidmat Hub, లేదా Maktabat al-Hikmah · +10 బరకత్',
+    questDoneToast: 'మాషాఅల్లాహ్! నేటి క్విస్ట్ పూర్తయింది · +10 బరకత్',
+    reflectionTitle: 'నేటి సందేశం',
+    nextVerse: 'మరో ఆయత్',
+    copyVerse: 'కాపీ',
+    copiedVerse: 'ఆయత్ కాపీ అయింది!',
+    plusBannerTitle: 'మీ ఇంటికి లేదా చిత్తూరు షాప్‌కు Qalbi Plus పొందండి',
+    plusBannerSub: 'అపరిమిత AI ట్యూటర్, మల్టీ-చైల్డ్ సింక్ & వెరిఫైడ్ పార్ట్‌నర్ గుర్తింపు — ప్రధాన ఫీచర్లు ఎప్పటికీ ఉచితం.',
+    plusBannerCta: 'ప్లాన్‌లు చూడండి',
   },
   ur: {
     greeting: '{name} آپ کے ساتھ ہے',
     subtitle: 'جہاں سے آپ شروع کرنا چاہیں منتخب کریں',
-    tapHayaHint: 'ایک پیاری یاد دہانی کے لیے {name} پر ٹیپ کریں',
-    hayaNotes: [
-      'چھوٹے اور مستقل قدموں میں ہمیشہ برکت ہوتی ہے۔',
-      'نماز کے لیے وقفہ لیں — آپ کا ذہن مزید پُرسکون ہو جائے گا۔',
-      'آج کا دن آپ کے لیے خیر، علم اور سکون سے بھرا ہو۔',
+    tapHabibiHint: 'ایک پیاری یاد دہانی کے لیے {name} پر ٹیپ کریں',
+    habibiNotes: [
+      '{name} سے ملیے — راہِ حق میں آپ کا ننھا مشیر اور رہنما۔',
+      '{name} وقت پر نماز اور مطالعے کے لیے آپ کی حوصلہ افزائی کر رہا ہے!',
+      'ذہن تھک جائے تو {name} پودینے کی چائے جیسا پُرسکون وقفہ تجویز کرتا ہے۔',
     ],
     lastUsed: 'آخری استعمال شدہ',
     continueIn: '{space} میں جاری رکھیں',
@@ -186,8 +261,8 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     signIn: 'سائن ان / فیملی اکاؤنٹ',
     settingsLabel: 'ترتیبات اور پروفائل',
     appearanceLabel: 'تھیم',
-    companionLabel: 'ساتھی کا نام',
-    renamePlaceholder: 'Haya',
+    companionLabel: 'اپنے ساتھی کا نام رکھیں',
+    renamePlaceholder: 'Habibi',
     saveLabel: 'محفوظ کریں',
     guestLabel: 'بطور مہمان براؤزنگ',
     roleParent: 'والدین',
@@ -202,23 +277,42 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     directorySubtitle:
       'چتور مقامی ڈائریکٹری — تصدیق شدہ دکانیں، نائی، آٹوز، کلینکس، 1-ٹیپ کال/واٹس ایپ/میپس اور اپائنٹمنٹس۔',
     directoryAction: 'Open Khidmat Hub',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     libraryMeta: 'قرآن · حدیث · AI ٹیوٹر',
     librarySubtitle:
-      'مکتبۃ الحکمۃ، آف لائن قرآن، اسٹڈی گائیڈز، AI ٹیوٹر اور فوٹو ہوم ورک چیکر۔',
-    libraryAction: 'Open Library',
+      'آف لائن قرآن، حدیث، حصن المسلم، اسٹڈی گائیڈز، AI ٹیوٹر اور فوٹو ہوم ورک چیکر۔',
+    libraryAction: 'Maktabat al-Hikmah کھولیں',
     tabSafety: 'حفاظت',
     tabDirectory: 'Khidmat Hub',
-    tabLibrary: 'لائبریری',
+    tabLibrary: 'Maktabat al-Hikmah',
+    plusBtn: 'Plus',
+    streakUnit: 'دن کا تسلسل',
+    dailySectionTitle: 'روزمرہ معمول',
+    dailySectionMeta: 'چھوٹے قدم مستقل برکت لاتے ہیں',
+    questsTitle: 'آج کے اہداف',
+    questDhikrTitle: '10 مرتبہ سبحان اللہ پڑھیں',
+    questDhikrSub: 'گننے کے لیے ٹیپ کریں · +10 برکت',
+    questReflectTitle: 'آج کی قرآنی آیت پڑھیں',
+    questReflectSub: 'مکمل نشان لگائیں · +10 برکت',
+    questSpaceTitle: 'کوئی Qalbi OS حصہ کھولیں',
+    questSpaceSub: 'Safety، Khidmat Hub یا Maktabat al-Hikmah · +10 برکت',
+    questDoneToast: 'ماشاءاللہ! آج کا ہدف مکمل · +10 برکت',
+    reflectionTitle: 'آج کی روشنی',
+    nextVerse: 'اگلی آیت',
+    copyVerse: 'کاپی',
+    copiedVerse: 'آیت کاپی ہو گئی!',
+    plusBannerTitle: 'اپنے گھر یا چتور کی دکان کے لیے Qalbi Plus حاصل کریں',
+    plusBannerSub: 'لامحدود AI ٹیوٹر، فیملی سنک اور تصدیق شدہ پارٹنر جگہ — بنیادی فیچرز ہمیشہ مفت ہیں۔',
+    plusBannerCta: 'پلانز دیکھیں',
   },
   hi: {
     greeting: '{name} आपके साथ है',
     subtitle: 'चुनें कि आप कहाँ से शुरू करना चाहते हैं',
-    tapHayaHint: 'एक प्यारी याद के लिए {name} पर टैप करें',
-    hayaNotes: [
-      'छोटे और निरंतर कदमों में सच्ची बरकत होती है।',
-      'नमाज़ के लिए थोड़ा रुकें — आपका ध्यान और शांत होगा।',
-      'आज का दिन सुकून, भलाई और नई सीख से भरा रहे।',
+    tapHabibiHint: 'एक प्यारी याद के लिए {name} पर टैप करें',
+    habibiNotes: [
+      '{name} से मिलें — राह पर आपका नन्हा सलाहकार और मार्गदर्शक।',
+      'समय पर नमाज़ और पढ़ाई के लिए {name} आपका हौसला बढ़ा रहा है!',
+      'थकान महसूस हो तो {name} एक छोटा सा शांत विराम लेने का सुझाव देता है।',
     ],
     lastUsed: 'हाल ही में उपयोग किया गया',
     continueIn: '{space} में जारी रखें',
@@ -227,8 +321,8 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     signIn: 'साइन इन / फ़ैमिली अकाउंट',
     settingsLabel: 'सेटिंग्स और प्रोफ़ाइल',
     appearanceLabel: 'थीम',
-    companionLabel: 'साथी का नाम',
-    renamePlaceholder: 'Haya',
+    companionLabel: 'अपने साथी का नाम रखें',
+    renamePlaceholder: 'Habibi',
     saveLabel: 'सेव',
     guestLabel: 'अतिथि के रूप में',
     roleParent: 'अभिभावक',
@@ -243,14 +337,33 @@ const HUB_I18N: Record<CompanionLang, HubCopy> = {
     directorySubtitle:
       'चित्तूर लोकल डायरेक्टरी — सत्यापित दुकानें, नाई, ऑटो, क्लिनिक, 1-टैप कॉल/व्हाट्सऐप/मैप्स और अपॉइंटमेंट।',
     directoryAction: 'Open Khidmat Hub',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     libraryMeta: 'क़ुरआन · हदीस · AI ट्यूटर',
     librarySubtitle:
-      'मकतबत अल-हिकमा, ऑफ़लाइन क़ुरआन, स्टडी गाइड, AI ट्यूटर और फ़ोटो होमवर्क चेकर।',
-    libraryAction: 'Open Library',
+      'ऑफ़लाइन क़ुरआन, हदीस, हिस्न अल-मुस्लिम, स्टडी गाइड, AI ट्यूटर और फ़ोटो होमवर्क चेकर।',
+    libraryAction: 'Maktabat al-Hikmah खोलें',
     tabSafety: 'सुरक्षा',
     tabDirectory: 'Khidmat Hub',
-    tabLibrary: 'लाइब्रेरी',
+    tabLibrary: 'Maktabat al-Hikmah',
+    plusBtn: 'Plus',
+    streakUnit: 'दिन की स्ट्रीक',
+    dailySectionTitle: 'दैनिक लय',
+    dailySectionMeta: 'छोटे कदम सच्ची बरकत लाते हैं',
+    questsTitle: 'आज के लक्ष्य',
+    questDhikrTitle: '10× सुबहानअल्लाह पढ़ें',
+    questDhikrSub: 'गिनने के लिए टैप करें · +10 बरकत',
+    questReflectTitle: 'आज का क़ुरआन विचार पढ़ें',
+    questReflectSub: 'पढ़ा हुआ चिह्नित करें · +10 बरकत',
+    questSpaceTitle: 'कोई Qalbi OS भाग खोलें',
+    questSpaceSub: 'Safety, Khidmat Hub, या Maktabat al-Hikmah · +10 बरकत',
+    questDoneToast: 'माशाअल्लाह! दैनिक लक्ष्य पूरा · +10 बरकत',
+    reflectionTitle: 'दैनिक विचार',
+    nextVerse: 'अगली आयत',
+    copyVerse: 'कॉपी',
+    copiedVerse: 'आयत कॉपी हो गई!',
+    plusBannerTitle: 'अपने घर या चित्तूर दुकान के लिए Qalbi Plus चुनें',
+    plusBannerSub: 'असीमित AI ट्यूटर, फ़ैमिली सिंक और सत्यापित पार्टनर पहचान — मुख्य सुविधाएँ हमेशा मुफ़्त।',
+    plusBannerCta: 'प्लान्स देखें',
   },
 };
 
@@ -284,24 +397,51 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
   onSignIn,
   onSignOut,
 }) => {
-  const { name: companionName, renameCompanion, mood, language, setLanguage } =
-    useCompanion();
-  const safeCompanionName = companionName?.trim() || 'Haya';
+  const {
+    name: companionName,
+    renameCompanion,
+    mood,
+    language,
+    setLanguage,
+    barakahPoints,
+    dhikrToday,
+    prayersToday,
+    studyMinutesToday,
+    incrementDhikr,
+    awardBarakah,
+    openPrayerPause,
+    showToast,
+  } = useCompanion();
+  const safeCompanionName = companionName?.trim() || 'Habibi';
   const copy = getHubCopy(language);
+  const ui = COMPANION_UI[language] ?? COMPANION_UI.en;
+  const levelInfo = getLevelInfo(barakahPoints, language);
   const dayGreeting =
     GREETINGS[language]?.[getDaySlot()] ?? GREETINGS.en[getDaySlot()];
   const isRtl = language === 'ur';
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const [initialPlan, setInitialPlan] = useState<PlanId | null>(null);
   const [nameDraft, setNameDraft] = useState(safeCompanionName);
   const [noteIndex, setNoteIndex] = useState(0);
-  const [hayaBounceKey, setHayaBounceKey] = useState(0);
+  const [habibiBounceKey, setHabibiBounceKey] = useState(0);
   const [hoveredCard, setHoveredCard] = useState<HubKey | null>(null);
+  const [daily, setDaily] = useState<DailyProgressState>(() => readDailyProgress());
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setNameDraft(safeCompanionName);
   }, [safeCompanionName]);
+
+  // Auto-award 10× SubhanAllah daily quest
+  useEffect(() => {
+    if (dhikrToday >= 10 && !daily.dhikrGoalAwardedToday) {
+      const next = saveDailyProgress({ ...daily, dhikrGoalAwardedToday: true });
+      setDaily(next);
+      awardBarakah(10, copy.questDoneToast);
+    }
+  }, [dhikrToday, daily, awardBarakah, copy.questDoneToast]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -330,8 +470,48 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
   };
 
   const handleTapCompanion = () => {
-    setNoteIndex((prev) => (prev + 1) % copy.hayaNotes.length);
-    setHayaBounceKey((prev) => prev + 1);
+    setNoteIndex((prev) => (prev + 1) % copy.habibiNotes.length);
+    setHabibiBounceKey((prev) => prev + 1);
+  };
+
+  const handleEnterHub = (hub: HubKey) => {
+    markSpaceVisitedToday();
+    const latest = readDailyProgress();
+    if (!latest.spaceAwardedToday) {
+      saveDailyProgress({ ...latest, spaceVisitedToday: true, spaceAwardedToday: true });
+      awardBarakah(10, copy.questDoneToast);
+    }
+    onSelectHub(hub);
+  };
+
+  const handleCompleteReflection = () => {
+    const next = saveDailyProgress({
+      ...daily,
+      reflectionReadToday: true,
+      reflectionAwardedToday: true,
+    });
+    const shouldAward = !daily.reflectionAwardedToday;
+    setDaily(next);
+    if (shouldAward) {
+      awardBarakah(10, copy.questDoneToast);
+    }
+  };
+
+  const handleNextVerse = () => {
+    const nextIdx = (daily.verseIndex + 1) % QURAN_PAUSE_VERSES.length;
+    setDaily(saveDailyProgress({ ...daily, verseIndex: nextIdx }));
+  };
+
+  const currentVerse = QURAN_PAUSE_VERSES[daily.verseIndex % QURAN_PAUSE_VERSES.length];
+
+  const handleCopyVerse = async () => {
+    const text = `${currentVerse.arabic}\n"${currentVerse.translation[language] ?? currentVerse.translation.en}"\n— ${currentVerse.ref} (via Qalbi OS)`;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Clipboard fallback silently handled
+    }
+    showToast(copy.copiedVerse);
   };
 
   const lastHubTitle =
@@ -343,13 +523,18 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
           ? copy.libraryTitle
           : null;
 
+  const completedQuests =
+    (dhikrToday >= 10 ? 1 : 0) +
+    (daily.reflectionReadToday ? 1 : 0) +
+    (daily.spaceVisitedToday ? 1 : 0);
+
   return (
     <MotionConfig reducedMotion="user">
       <div
         dir={isRtl ? 'rtl' : 'ltr'}
         className="relative min-h-screen w-full overflow-x-clip bg-[#FAF8F5] dark:bg-[#042F2E] hikmora-global-bg text-[#1C1917] dark:text-[#F8FAFC] flex flex-col"
       >
-        {/* Soft Ambient Light Orbs for Warm Atmospheric Depth */}
+        {/* Soft Ambient Light Orbs */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 overflow-hidden z-0"
@@ -359,20 +544,20 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
           <div className="absolute -bottom-32 left-1/3 w-96 h-96 rounded-full bg-emerald-700/6 dark:bg-teal-400/8 blur-3xl" />
         </div>
 
-        {/* Minimal Frosted Sticky Top Bar */}
-        <header className="sticky top-0 z-30 w-full bg-[#FAF8F5]/82 dark:bg-[#042F2E]/82 backdrop-blur-md border-b border-stone-200/70 dark:border-amber-400/15">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        {/* Clean Sticky Top Bar */}
+        <header className="sticky top-0 z-30 w-full bg-[#FAF8F5]/85 dark:bg-[#042F2E]/85 backdrop-blur-md border-b border-stone-200/70 dark:border-amber-400/15">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
             <span className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#065F46] dark:text-amber-300 whitespace-nowrap shrink-0">
               Qalbi OS
             </span>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               {/* Desktop 4-language segmented control */}
               <div
                 dir="ltr"
                 role="group"
                 aria-label="Language"
-                className="hidden sm:inline-flex items-center gap-0.5 p-1 rounded-xl bg-stone-200/65 dark:bg-white/10"
+                className="hidden md:inline-flex items-center gap-0.5 p-1 rounded-xl bg-stone-200/65 dark:bg-white/10"
               >
                 {COMPANION_LANG_OPTIONS.map((opt) => (
                   <button
@@ -390,6 +575,19 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                 ))}
               </div>
 
+              {/* Qalbi Plus Trigger */}
+              <button
+                type="button"
+                onClick={() => {
+                  setInitialPlan(null);
+                  setPlansOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 h-11 rounded-xl bg-[#D97706] hover:bg-amber-600 text-white text-xs font-semibold shadow-2xs transition-all active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Crown className="w-4 h-4 shrink-0" />
+                <span>{copy.plusBtn}</span>
+              </button>
+
               {/* Settings / Profile Button & Animated Popover */}
               <div className="relative" ref={menuRef}>
                 <button
@@ -397,14 +595,14 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                   aria-label={copy.settingsLabel}
                   aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((prev) => !prev)}
-                  className="inline-flex items-center justify-center gap-2 min-w-[44px] h-11 sm:px-3.5 rounded-xl border border-stone-200/90 dark:border-emerald-700/70 bg-white/90 dark:bg-[#064E3B]/90 text-[#065F46] dark:text-amber-300 hover:border-[#065F46] dark:hover:border-[#F59E0B] transition-all active:scale-[0.97] cursor-pointer shadow-2xs"
+                  className="inline-flex items-center justify-center gap-2 min-w-[44px] h-11 sm:px-3 rounded-xl border border-stone-200/90 dark:border-emerald-700/70 bg-white/90 dark:bg-[#064E3B]/90 text-[#065F46] dark:text-amber-300 hover:border-[#065F46] dark:hover:border-[#F59E0B] transition-all active:scale-[0.97] cursor-pointer shadow-2xs"
                 >
                   {isSignedIn ? (
                     <UserCircle2 className="w-5 h-5 shrink-0" />
                   ) : (
                     <Settings className="w-5 h-5 shrink-0" />
                   )}
-                  <span className="hidden md:inline text-xs font-semibold text-stone-700 dark:text-emerald-100 whitespace-nowrap">
+                  <span className="hidden lg:inline text-xs font-semibold text-stone-700 dark:text-emerald-100 whitespace-nowrap">
                     {isSignedIn && userName ? userName : copy.settingsLabel}
                   </span>
                 </button>
@@ -520,14 +718,14 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
           </div>
         </header>
 
-        {/* Main Aesthetic 3-Part Interactive Stage */}
-        <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-12 pb-16 flex flex-col items-center justify-center">
+        {/* Main Stage */}
+        <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-10 pb-16 flex flex-col items-center">
           {/* Compact Mobile 4-Language Switcher */}
           <div
             dir="ltr"
             role="group"
             aria-label="Language"
-            className="sm:hidden inline-flex items-center gap-0.5 p-1 rounded-xl bg-stone-200/70 dark:bg-white/10 mb-6"
+            className="md:hidden inline-flex items-center gap-0.5 p-1 rounded-xl bg-stone-200/70 dark:bg-white/10 mb-6"
           >
             {COMPANION_LANG_OPTIONS.map((opt) => (
               <button
@@ -545,25 +743,25 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
             ))}
           </div>
 
-          {/* Interactive Warm Welcome Header featuring Haya */}
+          {/* Interactive Welcome Header featuring Habibi + Live Level/Streak */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="text-center max-w-2xl mx-auto mb-9 sm:mb-12 flex flex-col items-center"
+            className="text-center max-w-2xl mx-auto mb-8 sm:mb-10 flex flex-col items-center w-full"
           >
             <button
               type="button"
               onClick={handleTapCompanion}
-              aria-label={formatTemplate(copy.tapHayaHint, { name: safeCompanionName })}
+              aria-label={formatTemplate(copy.tapHabibiHint, { name: safeCompanionName })}
               className="group relative mb-4 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#065F46] rounded-[30px]"
             >
               <motion.div
-                key={hayaBounceKey}
-                initial={hayaBounceKey > 0 ? { scale: 0.9, rotate: -4 } : false}
+                key={habibiBounceKey}
+                initial={habibiBounceKey > 0 ? { scale: 0.88, rotate: -5 } : false}
                 animate={{ scale: 1, rotate: 0 }}
                 transition={CARD_SPRING}
-                className="relative p-1.5 rounded-[28px] bg-gradient-to-br from-[#D97706]/45 via-amber-200/35 to-[#065F46]/45 shadow-[0_14px_32px_-14px_rgba(6,95,70,0.42)] group-hover:scale-105 transition-transform duration-200"
+                className="relative p-1.5 rounded-[28px] bg-gradient-to-br from-[#D97706]/50 via-amber-200/35 to-[#065F46]/45 shadow-[0_14px_32px_-14px_rgba(6,95,70,0.42)] group-hover:scale-105 transition-transform duration-200"
               >
                 <CompanionAvatar
                   mood={mood}
@@ -587,7 +785,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
             </h1>
 
             {/* Gently Interactive Rotating Companion Whisper */}
-            <div className="min-h-[28px] mt-2.5 flex items-center justify-center">
+            <div className="min-h-[26px] mt-2 flex items-center justify-center">
               <AnimatePresence mode="wait">
                 <motion.p
                   key={`${language}-${noteIndex}`}
@@ -597,17 +795,41 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                   transition={{ duration: 0.22 }}
                   className="text-xs sm:text-sm text-stone-600 dark:text-emerald-100/80 max-w-md"
                 >
-                  {hayaBounceKey > 0
-                    ? copy.hayaNotes[noteIndex]
-                    : formatTemplate(copy.tapHayaHint, { name: safeCompanionName })}
+                  {habibiBounceKey > 0
+                    ? formatTemplate(copy.habibiNotes[noteIndex], { name: safeCompanionName })
+                    : formatTemplate(copy.tapHabibiHint, { name: safeCompanionName })}
                 </motion.p>
               </AnimatePresence>
+            </div>
+
+            {/* Clean Unboxed Streak & Barakah Progress Strip */}
+            <div className="w-full max-w-md mt-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs font-medium text-stone-700 dark:text-emerald-100/90 tabular-nums">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#B45309] dark:text-amber-300">
+                  <Flame className="w-3.5 h-3.5" />
+                  {daily.streakDays} {copy.streakUnit}
+                </span>
+                <span aria-hidden="true" className="text-stone-300 dark:text-emerald-700">·</span>
+                <span>
+                  {formatTemplate(ui.levelLine, {
+                    level: levelInfo.level,
+                    title: levelInfo.title,
+                    pts: levelInfo.pointsInLevel,
+                  })}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-stone-200/85 dark:bg-emerald-950/75 overflow-hidden">
+                <div
+                  className="h-full rounded-full barakah-progress-fill transition-all duration-500"
+                  style={{ width: `${Math.max(4, levelInfo.pointsInLevel)}%` }}
+                />
+              </div>
             </div>
 
             {lastHub && lastHubTitle && (
               <button
                 type="button"
-                onClick={() => onSelectHub(lastHub)}
+                onClick={() => handleEnterHub(lastHub)}
                 className="mt-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#065F46] dark:text-amber-300 hover:text-[#D97706] dark:hover:text-amber-200 underline underline-offset-4 decoration-[#065F46]/35 dark:decoration-amber-300/40 transition-colors cursor-pointer min-h-[36px]"
               >
                 <span>{formatTemplate(copy.continueIn, { space: lastHubTitle })}</span>
@@ -621,7 +843,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
             aria-label={copy.subtitle}
             className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-7 w-full items-stretch"
           >
-            {/* Card 1: Safety — Deep Emerald Sanctuary */}
+            {/* Card 1: Safety */}
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 20 }}
@@ -631,7 +853,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               whileTap={{ scale: 0.985 }}
               onMouseEnter={() => setHoveredCard('safety')}
               onMouseLeave={() => setHoveredCard(null)}
-              onClick={() => onSelectHub('safety')}
+              onClick={() => handleEnterHub('safety')}
               className={`group relative overflow-hidden ${
                 isRtl ? 'text-right' : 'text-left'
               } bg-[#065F46] rounded-[26px] border flex flex-col justify-between text-white cursor-pointer transition-shadow duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D97706] ${
@@ -644,7 +866,6 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                   : 'border-emerald-800 hover:border-amber-300/65 shadow-[0_18px_40px_-20px_rgba(6,95,70,0.5)] hover:shadow-[0_28px_54px_-18px_rgba(6,95,70,0.62)]'
               }`}
             >
-              {/* Scenic Artwork Header */}
               <div className="relative h-40 sm:h-44 w-full overflow-hidden">
                 <img
                   src={salahSerenityImg}
@@ -664,7 +885,6 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                 )}
               </div>
 
-              {/* Icon Badge Floating on Seam + Content */}
               <div className="relative px-6 sm:px-7 pb-7 pt-2 flex-1 flex flex-col justify-between">
                 <div>
                   <div className="-mt-9 mb-4 w-13 h-13 rounded-2xl bg-[#042F2E] border border-amber-300/45 text-amber-300 flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-108">
@@ -695,7 +915,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               </div>
             </motion.button>
 
-            {/* Card 2: Khidmat Hub — Warm Sand / Ivory & Antique Gold */}
+            {/* Card 2: Khidmat Hub */}
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 20 }}
@@ -705,7 +925,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               whileTap={{ scale: 0.985 }}
               onMouseEnter={() => setHoveredCard('directory')}
               onMouseLeave={() => setHoveredCard(null)}
-              onClick={() => onSelectHub('directory')}
+              onClick={() => handleEnterHub('directory')}
               className={`group relative overflow-hidden ${
                 isRtl ? 'text-right' : 'text-left'
               } qalbi-sand-card rounded-[26px] border flex flex-col justify-between cursor-pointer transition-shadow duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D97706] ${
@@ -718,7 +938,6 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                   : 'border-[#D97706]/35 dark:border-[#F59E0B]/35 hover:border-[#D97706] dark:hover:border-[#F59E0B] shadow-[0_18px_40px_-20px_rgba(180,83,9,0.24)] hover:shadow-[0_28px_54px_-18px_rgba(180,83,9,0.34)]'
               }`}
             >
-              {/* Scenic Artwork Header */}
               <div className="relative h-40 sm:h-44 w-full overflow-hidden">
                 <img
                   src={khidmatMarketImg}
@@ -768,7 +987,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               </div>
             </motion.button>
 
-            {/* Card 3: Library — Crisp Ivory & Emerald Heritage */}
+            {/* Card 3: Library */}
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 20 }}
@@ -778,7 +997,7 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               whileTap={{ scale: 0.985 }}
               onMouseEnter={() => setHoveredCard('library')}
               onMouseLeave={() => setHoveredCard(null)}
-              onClick={() => onSelectHub('library')}
+              onClick={() => handleEnterHub('library')}
               className={`group relative overflow-hidden ${
                 isRtl ? 'text-right' : 'text-left'
               } bg-white dark:bg-[#064E3B] rounded-[26px] border flex flex-col justify-between cursor-pointer transition-shadow duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#065F46] ${
@@ -791,7 +1010,6 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
                   : 'border-[#065F46]/18 dark:border-emerald-700/70 hover:border-[#065F46] dark:hover:border-[#F59E0B] shadow-[0_18px_40px_-20px_rgba(6,95,70,0.22)] hover:shadow-[0_28px_54px_-18px_rgba(6,95,70,0.32)]'
               }`}
             >
-              {/* Scenic Artwork Header (Light + Dark Pair) */}
               <div className="relative h-40 sm:h-44 w-full overflow-hidden">
                 <img
                   src={maktabatHeaderLight}
@@ -847,7 +1065,245 @@ export const HubSelector: React.FC<HubSelectorProps> = ({
               </div>
             </motion.button>
           </section>
+
+          {/* Daily Rhythm: Wholesome Habit Loop & Daily Reflection */}
+          <section
+            aria-label={copy.dailySectionTitle}
+            className="w-full mt-12 sm:mt-14 pt-8 border-t border-stone-200/80 dark:border-emerald-800/70"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-6">
+              <div>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1C1917] dark:text-amber-50">
+                  {copy.dailySectionTitle}
+                </h2>
+                <p className="text-xs sm:text-sm text-stone-600 dark:text-emerald-100/80 mt-0.5">
+                  {copy.dailySectionMeta}
+                </p>
+              </div>
+              <p className="text-xs font-medium text-stone-500 dark:text-emerald-200/80 tabular-nums">
+                {prayersToday}/5 {ui.prayersLabel} · {dhikrToday} {ui.dhikrLabel} · {studyMinutesToday} {ui.minUnit}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+              {/* Today's Quests */}
+              <div className="qalbi-sand-card rounded-[26px] border border-[#D97706]/25 dark:border-amber-400/20 p-6 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-xl font-semibold text-[#1C1917] dark:text-amber-50">
+                      {copy.questsTitle}
+                    </h3>
+                    <span className="text-xs font-semibold text-[#065F46] dark:text-amber-300 tabular-nums">
+                      {completedQuests}/3
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-stone-900/10 dark:divide-emerald-800/80">
+                    {/* Quest 1: 10× SubhanAllah */}
+                    <button
+                      type="button"
+                      onClick={() => incrementDhikr(1)}
+                      className="w-full py-3.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition-opacity cursor-pointer min-h-[56px]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {dhikrToday >= 10 ? (
+                          <CheckCircle2 className="w-5 h-5 text-[#065F46] dark:text-amber-300 shrink-0" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-stone-400 dark:text-emerald-500 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-semibold truncate ${
+                              dhikrToday >= 10
+                                ? 'text-stone-500 dark:text-emerald-300/70 line-through'
+                                : 'text-[#1C1917] dark:text-amber-50'
+                            }`}
+                          >
+                            {copy.questDhikrTitle}
+                          </p>
+                          <p className="text-xs text-stone-600 dark:text-emerald-100/75">
+                            {copy.questDhikrSub}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-[#B45309] dark:text-amber-300 tabular-nums shrink-0">
+                        {Math.min(10, dhikrToday)}/10
+                      </span>
+                    </button>
+
+                    {/* Quest 2: Daily Reflection */}
+                    <button
+                      type="button"
+                      onClick={handleCompleteReflection}
+                      className="w-full py-3.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition-opacity cursor-pointer min-h-[56px]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {daily.reflectionReadToday ? (
+                          <CheckCircle2 className="w-5 h-5 text-[#065F46] dark:text-amber-300 shrink-0" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-stone-400 dark:text-emerald-500 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-semibold truncate ${
+                              daily.reflectionReadToday
+                                ? 'text-stone-500 dark:text-emerald-300/70 line-through'
+                                : 'text-[#1C1917] dark:text-amber-50'
+                            }`}
+                          >
+                            {copy.questReflectTitle}
+                          </p>
+                          <p className="text-xs text-stone-600 dark:text-emerald-100/75">
+                            {copy.questReflectSub}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-[#065F46] dark:text-amber-300 shrink-0">
+                        {daily.reflectionReadToday ? '1/1' : '0/1'}
+                      </span>
+                    </button>
+
+                    {/* Quest 3: Visit a Space */}
+                    <button
+                      type="button"
+                      onClick={() => handleEnterHub(lastHub ?? 'library')}
+                      className="w-full py-3.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition-opacity cursor-pointer min-h-[56px]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {daily.spaceVisitedToday ? (
+                          <CheckCircle2 className="w-5 h-5 text-[#065F46] dark:text-amber-300 shrink-0" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-stone-400 dark:text-emerald-500 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-semibold truncate ${
+                              daily.spaceVisitedToday
+                                ? 'text-stone-500 dark:text-emerald-300/70 line-through'
+                                : 'text-[#1C1917] dark:text-amber-50'
+                            }`}
+                          >
+                            {copy.questSpaceTitle}
+                          </p>
+                          <p className="text-xs text-stone-600 dark:text-emerald-100/75">
+                            {copy.questSpaceSub}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight
+                        className={`w-4 h-4 text-stone-400 dark:text-emerald-300 shrink-0 ${
+                          isRtl ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => incrementDhikr(1)}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/90 dark:bg-emerald-950/75 border border-stone-200 dark:border-emerald-700 text-sm font-semibold text-[#065F46] dark:text-amber-200 hover:border-[#065F46] active:scale-[0.98] transition-all cursor-pointer min-h-[46px]"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#D97706] dark:text-amber-400" />
+                    {ui.quickDhikrBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openPrayerPause('manual')}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#065F46] hover:bg-emerald-900 text-white text-sm font-semibold active:scale-[0.98] transition-all shadow-sm cursor-pointer min-h-[46px]"
+                  >
+                    <MoonStar className="w-4 h-4 text-amber-300" />
+                    {ui.prayerPauseBtn}
+                  </button>
+                </div>
+              </div>
+
+              {/* Daily Quran Reflection */}
+              <div className="bg-[#065F46] text-white rounded-[26px] border border-emerald-800 p-6 sm:p-7 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-amber-200/95">
+                      {copy.reflectionTitle} · {currentVerse.ref}
+                    </span>
+                  </div>
+
+                  <p
+                    dir="rtl"
+                    lang="ar"
+                    className="font-arabic text-2xl sm:text-[26px] leading-[1.85] text-amber-100 text-right"
+                  >
+                    {currentVerse.arabic}
+                  </p>
+
+                  <p className="text-sm sm:text-base font-medium text-white leading-relaxed">
+                    “{currentVerse.translation[language] ?? currentVerse.translation.en}”
+                  </p>
+
+                  <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
+                    {currentVerse.reflection[language] ?? currentVerse.reflection.en}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-white/15">
+                  <button
+                    type="button"
+                    onClick={handleNextVerse}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer min-h-[42px]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-amber-300" />
+                    {copy.nextVerse}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyVerse()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer min-h-[42px]"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-amber-300" />
+                    {copy.copyVerse}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Subtle Value-First Qalbi Plus Banner */}
+          <section
+            aria-label="Qalbi Plus"
+            className="w-full mt-8 rounded-[24px] qalbi-sand-card border border-[#D97706]/35 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="w-11 h-11 rounded-2xl bg-[#065F46] text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+                <Crown className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <h3 className="font-display text-lg sm:text-xl font-semibold text-[#1C1917] dark:text-amber-50">
+                  {copy.plusBannerTitle}
+                </h3>
+                <p className="text-xs sm:text-sm text-stone-600 dark:text-emerald-100/85 leading-relaxed max-w-2xl">
+                  {copy.plusBannerSub}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setInitialPlan('family_plus');
+                setPlansOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#D97706] hover:bg-amber-600 text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+            >
+              {copy.plusBannerCta}
+              <ArrowRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
+            </button>
+          </section>
         </main>
+
+        <MembershipModal
+          open={plansOpen}
+          initialPlan={initialPlan}
+          onClose={() => setPlansOpen(false)}
+        />
       </div>
     </MotionConfig>
   );

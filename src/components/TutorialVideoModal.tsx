@@ -179,7 +179,7 @@ const TutorialVideoModal: React.FC<{
                 Quick Start &amp; Multilingual Guide (English · Telugu · Urdu · Hindi)
               </p>
               <p className="text-slate-600 dark:text-emerald-100/90 leading-relaxed">
-                Tap <strong>Explore Qalbi OS</strong> to jump into <strong>Safety</strong> (alerts, Video Vault &amp; Prayer Pause), <strong>Local Directory</strong> (Chittoor Khidmat Hub), or <strong>Library</strong> (Maktabat al-Hikmah &amp; AI Tutor) anytime.
+                Tap <strong>Explore Qalbi OS</strong> to jump into <strong>Safety</strong> (alerts, Video Vault &amp; Prayer Pause), <strong>Local Directory</strong> (Chittoor Khidmat Hub), or <strong>Maktabat al-Hikmah</strong> (Quran, Hadith &amp; AI Tutor) anytime.
               </p>
             </div>
 

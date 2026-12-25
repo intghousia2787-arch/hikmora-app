@@ -66,7 +66,7 @@ const SPACE_COPY: Record<CompanionLang, SpaceSelectorCopy> = {
     headerHint: 'Choose a Space to Continue',
     heading: 'Where would you like to begin?',
     subheading:
-      'Pick any space below—Safety, Local Directory, or Library. Switch anytime with one tap.',
+      'Pick any space below—Safety, Local Directory, or Maktabat al-Hikmah. Switch anytime with one tap.',
     safetyTitle: 'Safety',
     safetySubtitle:
       'Parental content alerts, Safe Video Vault, Salah & Focus Lock, {name} Companion, and Prayer Pause.',
@@ -79,19 +79,19 @@ const SPACE_COPY: Record<CompanionLang, SpaceSelectorCopy> = {
     directoryBullet1: 'Chittoor shops, barbers, autos & clinics',
     directoryBullet2: '1-tap Call, WhatsApp & Maps directions',
     directoryCta: 'Open Local Directory',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     librarySubtitle:
-      'Maktabat al-Hikmah, offline Quran, study guides, AI Tutor, and photo homework checker.',
+      'Offline Quran, Hadith, Hisn al-Muslim, study guides, AI Tutor, and photo homework checker.',
     libraryBullet1: 'Offline Quran, Hadith & Hisn al-Muslim',
     libraryBullet2: 'Step-by-step AI Tutor & homework check',
-    libraryCta: 'Open Library',
+    libraryCta: 'Open Maktabat al-Hikmah',
   },
   te: {
     exploreCta: 'Qalbi OS ను అన్వేషించండి',
     headerHint: 'కొనసాగడానికి ఒక విభాగాన్ని ఎంచుకోండి',
     heading: 'ఈరోజు ఎక్కడి నుండి ప్రారంభించాలనుకుంటున్నారు?',
     subheading:
-      'సేఫ్టీ, లోకల్ డైరెక్టరీ లేదా లైబ్రరీని ఎంచుకోండి. ఎప్పుడైనా ఒక్క ట్యాప్‌తో మార్చుకోవచ్చు.',
+      'సేఫ్టీ, లోకల్ డైరెక్టరీ లేదా Maktabat al-Hikmah ను ఎంచుకోండి. ఎప్పుడైనా ఒక్క ట్యాప్‌తో మార్చుకోవచ్చు.',
     safetyTitle: 'Safety',
     safetySubtitle:
       'పేరెంట్ కంటెంట్ అలర్ట్స్, సేఫ్ వీడియో వాల్ట్, సలాహ్ & ఫోకస్ లాక్, {name} కంపానియన్, మరియు ప్రార్థన విరామం.',
@@ -104,19 +104,19 @@ const SPACE_COPY: Record<CompanionLang, SpaceSelectorCopy> = {
     directoryBullet1: 'చిత్తూరు షాపులు, బార్బర్లు, ఆటోలు & క్లినిక్‌లు',
     directoryBullet2: '1-ట్యాప్ కాల్, వాట్సాప్ & మ్యాప్స్ దిశలు',
     directoryCta: 'Local Directory తెరవండి',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     librarySubtitle:
-      'మక్తబత్ అల్-హిక్మా, ఆఫ్‌లైన్ ఖురాన్, స్టడీ గైడ్‌లు, AI ట్యూటర్ మరియు ఫోటో హోమ్‌వర్క్ చెకర్.',
+      'ఆఫ్‌లైన్ ఖురాన్, హదీస్, హిస్న్ అల్-ముస్లిం, స్టడీ గైడ్‌లు, AI ట్యూటర్ మరియు ఫోటో హోమ్‌వర్క్ చెకర్.',
     libraryBullet1: 'ఆఫ్‌లైన్ ఖురాన్, హదీస్ & హిస్న్ అల్-ముస్లిం',
     libraryBullet2: 'దశలవారీ AI ట్యూటర్ & హోమ్‌వర్క్ చెకర్',
-    libraryCta: 'Library తెరవండి',
+    libraryCta: 'Maktabat al-Hikmah తెరవండి',
   },
   ur: {
     exploreCta: 'Qalbi OS دریافت کریں',
     headerHint: 'جاری رکھنے کے لیے ایک حصہ منتخب کریں',
     heading: 'آج آپ کہاں سے شروع کرنا چاہتے ہیں؟',
     subheading:
-      'نیچے سے کوئی بھی حصہ منتخب کریں—حفاظت، مقامی ڈائریکٹری یا لائبریری۔ کسی بھی وقت ایک ٹیپ سے بدلیں۔',
+      'نیچے سے کوئی بھی حصہ منتخب کریں—حفاظت، مقامی ڈائریکٹری یا Maktabat al-Hikmah۔ کسی بھی وقت ایک ٹیپ سے بدلیں۔',
     safetyTitle: 'Safety',
     safetySubtitle:
       'والدین کے الرٹس، سیف ویڈیو والٹ، صلاۃ اور فوکس لاک، {name} ساتھی، اور نماز وقفہ۔',
@@ -129,19 +129,19 @@ const SPACE_COPY: Record<CompanionLang, SpaceSelectorCopy> = {
     directoryBullet1: 'چتور کی دکانیں، نائی، آٹوز اور کلینکس',
     directoryBullet2: '1-ٹیپ کال، واٹس ایپ اور میپس رہنمائی',
     directoryCta: 'Local Directory کھولیں',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     librarySubtitle:
-      'مکتبۃ الحکمۃ، آف لائن قرآن، اسٹڈی گائیڈز، AI ٹیوٹر، اور فوٹو ہوم ورک چیکر۔',
+      'آف لائن قرآن، حدیث، حصن المسلم، اسٹڈی گائیڈز، AI ٹیوٹر، اور فوٹو ہوم ورک چیکر۔',
     libraryBullet1: 'آف لائن قرآن، حدیث اور حصن المسلم',
     libraryBullet2: 'قدم بہ قدم AI ٹیوٹر اور ہوم ورک چیکر',
-    libraryCta: 'Library کھولیں',
+    libraryCta: 'Maktabat al-Hikmah کھولیں',
   },
   hi: {
     exploreCta: 'Qalbi OS देखें',
     headerHint: 'जारी रखने के लिए एक जगह चुनें',
     heading: 'आज आप कहाँ से शुरू करना चाहेंगे?',
     subheading:
-      'नीचे से कोई भी जगह चुनें—सुरक्षा, लोकल डायरेक्टरी या लाइब्रेरी। कभी भी एक टैप से बदलें।',
+      'नीचे से कोई भी जगह चुनें—सुरक्षा, लोकल डायरेक्टरी या Maktabat al-Hikmah। कभी भी एक टैप से बदलें।',
     safetyTitle: 'Safety',
     safetySubtitle:
       'अभिभावक कंटेंट अलर्ट्स, सेफ़ वीडियो वॉल्ट, सलाह व फ़ोकस लॉक, {name} साथी, और प्रार्थना विराम।',
@@ -154,12 +154,12 @@ const SPACE_COPY: Record<CompanionLang, SpaceSelectorCopy> = {
     directoryBullet1: 'चित्तूर दुकानें, नाई, ऑटो और क्लिनिक',
     directoryBullet2: '1-टैप कॉल, व्हाट्सऐप और मैप्स दिशा',
     directoryCta: 'Local Directory खोलें',
-    libraryTitle: 'Library',
+    libraryTitle: 'Maktabat al-Hikmah',
     librarySubtitle:
-      'मकतबत अल-हिकमा, ऑफ़लाइन क़ुरआन, स्टडी गाइड, AI ट्यूटर, और फ़ोटो होमवर्क चेकर।',
+      'ऑफ़लाइन क़ुरआन, हदीस, हिस्न अल-मुस्लिम, स्टडी गाइड, AI ट्यूटर, और फ़ोटो होमवर्क चेकर।',
     libraryBullet1: 'ऑफ़लाइन क़ुरआन, हदीस और हिस्न अल-मुस्लिम',
     libraryBullet2: 'स्टेप-बाय-स्टेप AI ट्यूटर और होमवर्क चेकर',
-    libraryCta: 'Library खोलें',
+    libraryCta: 'Maktabat al-Hikmah खोलें',
   },
 };
 
@@ -171,7 +171,7 @@ export const SplashAndRoleScreen: React.FC<SplashAndRoleScreenProps> = ({
   const [step, setStep] = useState<'splash' | 'role'>(initialStep);
   const { openVideo } = useTutorialVideo();
   const { name: companionName, language, setLanguage } = useCompanion();
-  const safeCompanionName = companionName?.trim() || 'Haya';
+  const safeCompanionName = companionName?.trim() || 'Habibi';
   const greeting = GREETINGS[language]?.[getDaySlot()] ?? GREETINGS.en[getDaySlot()];
   const copy = SPACE_COPY[language] ?? SPACE_COPY.en;
   const isRtl = language === 'ur';

@@ -441,7 +441,7 @@ function HikmoraApp() {
             pendingHub === 'safety'
               ? 'Safety'
               : pendingHub === 'library'
-                ? 'Library'
+                ? 'Maktabat al-Hikmah'
                 : undefined
           }
           authUser={authUser}

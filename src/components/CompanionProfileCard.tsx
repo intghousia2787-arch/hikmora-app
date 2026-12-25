@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Check, MoonStar, Pencil, Sparkles, X } from 'lucide-react';
+import { Check, Flame, MoonStar, Pencil, Sparkles, X } from 'lucide-react';
 import { CompanionAvatar } from './CompanionAvatar';
 import { useCompanion } from '../lib/companionContext';
 import { COMPANION_UI, formatTemplate, getLevelInfo } from '../lib/companionI18n';
+import { readDailyProgress } from '../lib/dailyStreak';
 
 interface CompanionProfileCardProps {
   compact?: boolean;
@@ -32,6 +33,24 @@ export const CompanionProfileCard: React.FC<CompanionProfileCardProps> = ({
   const ui = COMPANION_UI[language];
   const isRtl = language === 'ur';
   const levelInfo = getLevelInfo(barakahPoints, language);
+  const streakDays = readDailyProgress().streakDays;
+  const ptsToNext = Math.max(0, 100 - levelInfo.pointsInLevel);
+  const streakLabel =
+    language === 'te'
+      ? `${streakDays} రోజుల స్ట్రీక్`
+      : language === 'ur'
+        ? `${streakDays} دن کا تسلسل`
+        : language === 'hi'
+          ? `${streakDays} दिन की स्ट्रीक`
+          : `${streakDays}-day streak`;
+  const nextLevelHint =
+    language === 'te'
+      ? `స్థాయి ${levelInfo.level + 1} కు ${ptsToNext} బరకత్ పాయింట్లు`
+      : language === 'ur'
+        ? `درجہ ${levelInfo.level + 1} تک ${ptsToNext} برکت پوائنٹس`
+        : language === 'hi'
+          ? `स्तर ${levelInfo.level + 1} तक ${ptsToNext} बरकत अंक`
+          : `${ptsToNext} pts to Level ${levelInfo.level + 1}`;
 
   const moodLabel =
     mood === 'thriving'
@@ -156,7 +175,7 @@ export const CompanionProfileCard: React.FC<CompanionProfileCardProps> = ({
             </div>
             <div className="h-2 w-full rounded-full bg-stone-900/10 dark:bg-emerald-950/70 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#065F46] via-emerald-600 to-amber-500 transition-all duration-500"
+                className="h-full rounded-full barakah-progress-fill transition-all duration-500"
                 style={{ width: `${Math.max(4, levelInfo.pointsInLevel)}%` }}
               />
             </div>
@@ -232,26 +251,37 @@ export const CompanionProfileCard: React.FC<CompanionProfileCardProps> = ({
               </button>
             </div>
           ) : (
-            <div className="flex items-baseline gap-2.5 flex-wrap">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-900 dark:text-amber-50 tracking-tight">
-                {name}
-              </h2>
-              <button
-                type="button"
-                onClick={startEdit}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-amber-300 hover:underline underline-offset-4 cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                {ui.rename}
-              </button>
+            <div className="space-y-0.5">
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-900 dark:text-amber-50 tracking-tight">
+                  {name}
+                </h2>
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-amber-300 hover:underline underline-offset-4 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  {ui.rename}
+                </button>
+              </div>
+              <p className="text-xs text-stone-600 dark:text-emerald-100/80">
+                {formatTemplate(ui.companionTagline, { name })}
+              </p>
             </div>
           )}
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 dark:text-emerald-100/90 shrink-0 pt-1">
-          <span className={`w-2 h-2 rounded-full ${moodDotColor}`} aria-hidden="true" />
-          {moodLabel}
-        </span>
+        <div className="flex flex-col items-end gap-1 shrink-0 pt-1 text-xs font-semibold tabular-nums">
+          <span className="inline-flex items-center gap-1.5 text-stone-700 dark:text-emerald-100/90">
+            <span className={`w-2 h-2 rounded-full ${moodDotColor}`} aria-hidden="true" />
+            {moodLabel}
+          </span>
+          <span className="inline-flex items-center gap-1 text-[#B45309] dark:text-amber-300">
+            <Flame className="w-3.5 h-3.5" />
+            {streakLabel}
+          </span>
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
@@ -277,10 +307,13 @@ export const CompanionProfileCard: React.FC<CompanionProfileCardProps> = ({
             </p>
             <div className="h-2.5 w-full rounded-full bg-stone-900/10 dark:bg-emerald-950/75 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#065F46] via-emerald-600 to-amber-500 transition-all duration-500"
+                className="h-full rounded-full barakah-progress-fill transition-all duration-500"
                 style={{ width: `${Math.max(5, levelInfo.pointsInLevel)}%` }}
               />
             </div>
+            <p className="text-[11px] font-medium text-stone-500 dark:text-emerald-200/75 tabular-nums">
+              {nextLevelHint}
+            </p>
           </div>
         </div>
       </div>

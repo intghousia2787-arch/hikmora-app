@@ -155,7 +155,7 @@
   animation: barEqualizer 0.7s ease-in-out 0.1s infinite;
 }
 
-@keyframes hayaFloat {
+@keyframes habibiFloat {
   0%, 100% {
     transform: translateY(0px);
   }
@@ -164,7 +164,7 @@
   }
 }
 
-@keyframes hayaPop {
+@keyframes habibiPop {
   0% {
     transform: scale(0.94);
     opacity: 0;
@@ -175,12 +175,27 @@
   }
 }
 
-.haya-float {
-  animation: hayaFloat 4.2s ease-in-out infinite;
+.habibi-float {
+  animation: habibiFloat 4.2s ease-in-out infinite;
 }
 
-.haya-pop {
-  animation: hayaPop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+.habibi-pop {
+  animation: habibiPop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes barakahShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.barakah-progress-fill {
+  background-image: linear-gradient(90deg, #065f46 0%, #059669 40%, #f59e0b 75%, #065f46 100%);
+  background-size: 200% 100%;
+  animation: barakahShimmer 6s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -190,8 +205,9 @@
   .animate-eq-2,
   .animate-eq-3,
   .animate-eq-4,
-  .haya-float,
-  .haya-pop {
+  .habibi-float,
+  .habibi-pop,
+  .barakah-progress-fill {
     animation: none !important;
   }
 }
